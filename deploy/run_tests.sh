@@ -13,7 +13,7 @@ fail=0
 for t in tests/test_core.py tests/test_build_dataset.py \
          tests/test_app.py tests/test_pipeline.py tests/test_integration.py \
          tests/test_student_guide.py tests/test_lead_time.py tests/test_tune_fd.py tests/test_events.py \
-         tests/test_recent.py; do
+         tests/test_recent.py tests/test_dash_server.py; do
   echo "=============================================================="
   echo ">>> $t"
   if ! "$PY" "$t" 2>&1 | tail -n 4; then fail=1; fi

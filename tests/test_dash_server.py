@@ -1,0 +1,136 @@
+"""匯聚服務 dashboard/server.py 的測試（面板架構_討論紀錄.md U4）。
+
+不開背景輪詢（DASH_POLL_S=0），直接把 /recent 的回應餵給 Aggregator.ingest()，
+再用 TestClient 打 /api/live、/live.json、/、/healthz。
+最後一段把真正的 MEC App（TestClient）產生的 /recent 接進來，確認兩邊格式對得上。
+"""
+from __future__ import annotations
+
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import time
+import uuid
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ["DASH_POLL_S"] = "0"
+os.environ.setdefault("MEC_NODE", "a")
+os.environ.setdefault("MEC_LOG_LEVEL", "WARNING")
+os.environ.setdefault("DASH_LOG_LEVEL", "ERROR")
+
+from fastapi.testclient import TestClient          # noqa: E402
+import dashboard.server as D                       # noqa: E402
+
+PASS, FAIL = [], []
+
+
+def check(name, cond, detail=""):
+    (PASS if cond else FAIL).append(name)
+    print(f"  {'PASS' if cond else 'FAIL'}  {name}" + (f"  — {detail}" if detail and not cond else ""))
+
+
+def rec(seq, vid, risk_pred=0, risk_rule=0, node="A", t3=0.3):
+    return {"seq": seq, "node": node, "vehicle_id": vid, "x": 1.0 * seq, "y": 2.0, "speed": 10.0,
+            "heading": 0.0, "lane_id": "e1_0", "risk_pred": risk_pred, "risk_rule": risk_rule,
+            "probs": [0.9, 0.05, 0.05], "conflict_with": "lead", "rule_target": None,
+            "rel_dist": 12.3, "ttc_now": None, "model_path": "models/a/current.pt",
+            "model_round": None, "t2_feature_ms": 0.1, "t3_infer_ms": t3}
+
+
+def resp(records, started=100.0, gap=0, latest=None):
+    latest = latest if latest is not None else (records[-1]["seq"] if records else 0)
+    return {"node": "A", "started": started, "latest_seq": latest,
+            "oldest_seq": records[0]["seq"] if records else latest + 1, "gap": gap, "records": records}
+
+
+print("\n[dash] Aggregator.ingest")
+agg = D.Aggregator(["A", "B"])
+now = 1000.0
+agg.ingest("A", resp([rec(1, "v1"), rec(2, "v2")], gap=50), now=now)
+st = agg.nodes["A"]
+check("since 前進到最新 seq", st.since == 2, str(st.since))
+check("第一次連上的 gap 不算漏", st.gap_total == 0, str(st.gap_total))
+check("每台車留最新狀態", set(agg.vehicles) == {("A", "v1"), ("A", "v2")})
+agg.ingest("A", resp([rec(3, "v1", risk_pred=1)]), now=now + 0.5)
+check("v1 更新成最新一筆", agg.vehicles[("A", "v1")]["seq"] == 3)
+check("風險升到注意 → 記一筆警示", len(agg.alerts) == 1 and agg.alerts[0]["level"] == 1)
+agg.ingest("A", resp([rec(4, "v1", risk_pred=1)]), now=now + 1.0)
+check("同等級不重複記警示", len(agg.alerts) == 1, str(len(agg.alerts)))
+agg.ingest("A", resp([rec(5, "v1", risk_pred=1, risk_rule=2)]), now=now + 1.5)
+check("規則升到危險 → 再記一筆（模型與規則取高者）", len(agg.alerts) == 2 and agg.alerts[0]["level"] == 2)
+check("警示帶 conflict_with 與位置", agg.alerts[0]["conflict_with"] == "lead" and agg.alerts[0]["x"] == 5.0)
+agg.ingest("A", resp([rec(20, "v1")], gap=14), now=now + 2.0)
+check("之後的 gap 累計（漏 14 筆）", st.gap_total == 14, str(st.gap_total))
+agg.ingest("A", resp([rec(1, "v9")], started=200.0), now=now + 2.5)
+check("started 改變（MEC 重啟）→ since 歸零、這次不收", st.since == 0 and st.restarts == 1
+      and ("A", "v9") not in agg.vehicles)
+agg.ingest("A", resp([rec(1, "v9")], started=200.0), now=now + 3.0)
+check("下一輪從 seq 1 重新接上", st.since == 1 and ("A", "v9") in agg.vehicles)
+agg.fail("B", "ConnectError: x")
+live = agg.live(now=now + 3.0)
+check("/api/live：A ok、B 有錯誤訊息", live["nodes"]["A"]["ok"] and not live["nodes"]["B"]["ok"]
+      and "ConnectError" in live["nodes"]["B"]["error"])
+check("/api/live：MEC 處理時間中位數 = T2+T3", live["nodes"]["A"]["median_mec_ms"] == 0.4,
+      str(live["nodes"]["A"]["median_mec_ms"]))
+check("/api/live：危險的車排前面", live["vehicles"][0]["level"] >= live["vehicles"][-1]["level"])
+live = agg.live(now=now + 3.0 + D.VEHICLE_TTL_S + 0.1)
+check(f"{D.VEHICLE_TTL_S:.0f} 秒沒更新的車從畫面移除", live["vehicles"] == [], str(live["vehicles"]))
+
+al = agg.ariel_live()
+check("/live.json 格式與 Ariel 相同（source/live/intersections）",
+      al["source"] == "local_simulation" and al["live"] is False and set(al["intersections"]) == {"A", "B"})
+check("/live.json：A 有最新車號與 t3、t_total_ms 為 null（MEC 量不到）",
+      al["intersections"]["A"]["vehicle_id"] == "v9" and al["intersections"]["A"]["t_total_ms"] is None
+      and al["intersections"]["A"]["t3_inference_ms"] == 0.3)
+check("/live.json：B 沒資料 → null", al["intersections"]["B"] is None)
+
+print("\n[dash] HTTP 端點")
+D.AGG = agg
+with TestClient(D.app) as c:
+    r = c.get("/")
+    check("GET / 回面板 HTML", r.status_code == 200 and "<html" in r.text.lower())
+    check("塞了補結尾斜線的程式（Kong strip_path）", "location.replace" in r.text)
+    check("GET /api/live 200", c.get("/api/live").status_code == 200)
+    check("GET /live.json 200 且是 Ariel 格式", c.get("/live.json").json()["source"] == "local_simulation")
+    check("GET /data.json、/replay.json 照舊提供", c.get("/data.json").status_code == 200
+          and c.get("/replay.json").status_code == 200)
+    check("其他 .json 不給（404）", c.get("/secret.json").status_code == 404)
+    check("GET /healthz", c.get("/healthz").json()["status"] == "ok")
+
+print("\n[dash] 接真正的 MEC App /recent")
+from mec_app import config                         # noqa: E402
+import mec_app.app as A                            # noqa: E402
+cfg = config.load()
+tmp = pathlib.Path(tempfile.mkdtemp())
+orig_logdir = cfg["logs"]["dir"]
+cfg["logs"]["dir"] = str(tmp)
+try:
+    with TestClient(A.app) as mc:
+        for i in range(5):
+            t = round(i * cfg["sumo"]["step_length"], 2)
+            for vid, y, v in (("lead", 30.0 - i, 10.0), ("ego", 0.0, 20.0)):
+                mc.post("/bsm", json={"msg_id": str(uuid.uuid4()), "ts_ue": time.time(),
+                                      "intersection": "A", "vehicle_id": vid,
+                                      "position": {"x": 0, "y": y}, "speed": v, "accel": 0.0,
+                                      "heading": 0.0, "lane_id": "e1_0", "sim_time": t})
+        agg2 = D.Aggregator(["A"])
+        agg2.ingest("A", mc.get("/recent", params={"since": 0}).json())
+        live = agg2.live()
+        check("10 筆全收到", live["nodes"]["A"]["records_total"] == 10, str(live["nodes"]["A"]))
+        ego = next(v for v in live["vehicles"] if v["vehicle_id"] == "ego")
+        check("ego 有位置、風險、conflict_with", ego["y"] == 0.0 and "risk_rule" in ego
+              and ego["conflict_with"] == "lead", str(ego))
+        check("MEC 處理時間有數字", live["nodes"]["A"]["median_mec_ms"] is not None)
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+    cfg["logs"]["dir"] = orig_logdir
+
+print(f"\n{'='*58}\n通過 {len(PASS)} 項，失敗 {len(FAIL)} 項")
+if FAIL:
+    for f in FAIL:
+        print(f"  FAILED: {f}")
+    sys.exit(1)
+print("全部通過")
