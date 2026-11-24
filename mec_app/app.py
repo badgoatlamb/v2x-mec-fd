@@ -6,6 +6,7 @@ FastAPI 行程，僅路徑不同，避免多開行程」）：
     /mec/v2x/{node}  --Kong strip_path--> POST /bsm      即時推論
     /mec/fd/{node}   --Kong strip_path--> GET  /logits   軟標籤交換
                                           GET  /status   輪數與降級狀態
+    /mec/v2x/{node}  --Kong strip_path--> GET  /recent   最近 N 筆推論（給匯聚服務／面板輪詢）
 
 節點以環境變數 MEC_NODE=a|b 決定，其餘全部讀 config.yaml：
 兩個節點跑的是同一份程式碼，不存在 app_a.py / app_b.py 這種分岔。
@@ -20,7 +21,10 @@ import base64
 import hashlib
 import logging
 import os
+import re
 import time
+from collections import deque
+from itertools import islice
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -39,6 +43,11 @@ logging.basicConfig(
 log = logging.getLogger("mec_app")
 
 RISK_NAMES = {0: "safe", 1: "caution", 2: "danger"}
+
+# 第 ⑦ 步的記憶體環形緩衝大小。每秒約 150 筆 → 5000 筆約可撐 30 秒以上，
+# 匯聚服務每 0.5 秒輪詢一次，暫停或重啟 30 秒內回來都接得上（面板架構_討論紀錄.md 第 1 節）。
+RECENT_MAXLEN = int(os.environ.get("MEC_RECENT_MAXLEN", "5000"))
+_ROUND_RE = re.compile(r"round_(\d+)$")
 
 
 class AppState:
@@ -73,6 +82,12 @@ class AppState:
         self._proxy_hash: str | None = None
         self.msg_count = 0
         self.started = time.time()
+
+        # 第 ⑦ 步：最近 N 筆「推論結果＋各段時間」，給 GET /recent 讀。
+        # deque(maxlen) 滿了會自動丟掉最舊的一筆；seq 從 1 開始、每筆 +1、不重複。
+        # 只存在記憶體（重啟就清空，seq 也從 1 重來；匯聚服務用 started 判斷重啟）。
+        self.recent: deque[dict[str, Any]] = deque(maxlen=RECENT_MAXLEN)
+        self.recent_seq = 0
 
     # -- 模型 -------------------------------------------------------------
     def load_model(self, path: str | None = None) -> str:
@@ -262,12 +277,81 @@ async def ingest_bsm(msg: dict[str, Any], request: Request) -> JSONResponse:
         ttc_now=None if ttc_now == float("inf") else ttc_now,
     )
 
+    # 7) 放進記憶體環形緩衝，給匯聚服務輪詢（GET /recent）。
+    #    只讀上面已算好的值、不改 body、不碰 ①～⑥；成本是組一個 dict + 一次 append（微秒級）。
+    s.recent_seq += 1
+    s.recent.append({
+        "seq": s.recent_seq,
+        "node": s.node_id,
+        "msg_id": msg.get("msg_id"),
+        "sim_time": ego.sim_time,
+        "vehicle_id": ego.vehicle_id,
+        "x": ego.x, "y": ego.y,
+        "speed": ego.speed,
+        "heading": ego.heading,
+        "lane_id": ego.lane_id,
+        "risk_pred": risk_pred,
+        "risk_rule": risk_rule,
+        "probs": probs,
+        "conflict_with": body["conflict_with"],
+        "rule_target": rule_target,
+        "rel_dist": body["rel_dist"],
+        "ttc_now": body["ttc_now"],
+        "model_path": s.model_path,
+        "model_round": _model_round(s.model_path),
+        "ts_ue": msg.get("ts_ue"),
+        "ts_recv": ts_recv,
+        "ts_window_ready": ts_window_ready,
+        "ts_infer_done": ts_infer_done,
+        "ts_resp": ts_resp,
+        "t2_feature_ms": round((ts_window_ready - ts_recv) * 1000, 3),
+        "t3_infer_ms": round((ts_infer_done - ts_window_ready) * 1000, 3),
+    })
+
     s.msg_count += 1
     if s.msg_count % 500 == 0:          # 定期淘汰離開路口的車輛
         s.windows.evict_stale(now=ts_resp)
         s.neighbors.evict_stale(now=ts_resp)
 
     return JSONResponse(body)
+
+
+def _model_round(model_path: str | None) -> int | None:
+    """從權重檔名推輪數：round_5.pt → 5；current.pt 或隨機初始化 → None（看 model_path）。"""
+    if not model_path:
+        return None
+    m = _ROUND_RE.search(os.path.splitext(os.path.basename(model_path))[0])
+    return int(m.group(1)) if m else None
+
+
+@app.get("/recent")
+async def recent(since: int = Query(0, ge=0),
+                 limit: int = Query(1000, ge=1, le=RECENT_MAXLEN)) -> dict[str, Any]:
+    """回傳 seq > since 的推論紀錄（最多 limit 筆，由舊到新），給匯聚服務輪詢。
+
+    - latest_seq：目前最新一筆的 seq（還沒有資料時為 0）
+    - oldest_seq：緩衝裡最舊一筆的 seq（空的時候 = latest_seq + 1）
+    - gap：since 太舊、中間已被擠出緩衝的筆數（面板用來標示「漏 N 筆」，不默默少掉）
+    - started：App 啟動時間。若變了，代表 App 重啟過、seq 從 1 重來，輪詢方要把 since 歸零
+
+    唯讀；整個函式沒有 await，在事件迴圈裡一次跑完，不需要鎖，也不會卡住 /bsm。
+    """
+    s = state()
+    buf = s.recent
+    latest = s.recent_seq
+    oldest = buf[0]["seq"] if buf else latest + 1
+    gap = max(0, oldest - 1 - since)
+    # seq 連續，所以可直接算出起點位置，不必逐筆比對
+    start = max(0, since + 1 - oldest)
+    records = list(islice(buf, start, start + limit))
+    return {
+        "node": s.node_id,
+        "started": s.started,
+        "latest_seq": latest,
+        "oldest_seq": oldest,
+        "gap": gap,
+        "records": records,
+    }
 
 
 @app.get("/healthz")
