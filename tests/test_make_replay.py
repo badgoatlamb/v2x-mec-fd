@@ -86,7 +86,7 @@ try:
           [x for x in al if x[0] == "B"] == [("B", "b1", 1, 0.0), ("B", "b1", 1, 0.1)], str(al))
     check("警示依回放時間排序", [x["t"] for x in d["alerts"]] == sorted(x["t"] for x in d["alerts"]))
     check("警示 ts 是 ts_recv", d["alerts"][0]["ts"] >= 1000.0)
-    check("meta 台北時間", d["meta"]["start"] == "2026-11-26 23:55" and d["meta"]["end"] == "2026-11-27 00:05",
+    check("meta 台北時間", d["meta"]["start"] == "2026-11-26 23:55" and d["meta"]["end"] == "00:05",
           str(d["meta"]))
 
     out = tmp / "replay_live_20990101.json"

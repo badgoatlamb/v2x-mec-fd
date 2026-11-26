@@ -13,7 +13,7 @@ meta.json（live.jsonl.gz 不用）。輸出檔名要符合 replay_live_YYYYMMDD
     {
       "version": 1,
       "meta": {
-        "start": "2026-11-26 23:55", "end": "2026-11-27 00:05",   # 台北時間
+        "start": "2026-11-26 23:55", "end": "00:05",   # 台北時間（end 只有時分）
         "started_at": <epoch>, "ended_at": <epoch>,
         "source": "<錄製資料夾名稱>",
         "note": "...說明文字..."
@@ -221,9 +221,7 @@ def build(rec_dir: Path) -> dict[str, Any]:
 
     started, ended = meta_in.get("started_at"), meta_in.get("ended_at")
     start_s = fmt_taipei(started) if started else "?"
-    end_s = fmt_taipei(ended, "%H:%M") if ended else "?"
-    if started and ended and fmt_taipei(started, "%Y%m%d") != fmt_taipei(ended, "%Y%m%d"):
-        end_s = fmt_taipei(ended)
+    end_s = fmt_taipei(ended, "%H:%M") if ended else "?"   # 只寫時分（跨午夜也一樣，例如 23:55–00:05）
     counts = "、".join(f"{k} {v['records']:,} 筆（sim_time {v['t0']}～{round(v['t0'] + v['duration'], 1)}）"
                       for k, v in nodes.items())
     return {

@@ -250,6 +250,26 @@
     .live-halo { animation: live-pulse 1s ease-in-out infinite; }
     @keyframes live-pulse { 50% { opacity: 0.25; } }
     @media (prefers-reduced-motion: reduce) { .live-halo { animation: none; } }
+
+    /* 歷史回放模式（11/27）：沿用即時模式的俯視圖，多一條播放控制列 */
+    #playback-controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+      background: #101c30; border: 1px solid #30435d; border-radius: 10px;
+      padding: 12px 14px; margin: 0 0 16px;
+    }
+    #playback-controls button, #playback-controls select {
+      padding: 7px 12px; border: 1px solid #38bdf8; border-radius: 8px;
+      background: #172b46; color: #e0f2fe; font-size: 14px; cursor: pointer;
+    }
+    #playback-controls button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #playback-controls button.active { background: #0369a1; border-color: #7dd3fc; color: white; }
+    #playback-controls .pb-group { display: flex; gap: 6px; align-items: center; }
+    #playback-range { flex: 1 1 260px; min-width: 200px; accent-color: #38bdf8; }
+    #playback-time { font-variant-numeric: tabular-nums; color: #e0f2fe; min-width: 15em; }
+    .playback-badge {
+      display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 6px;
+      background: #78350f; color: #fde68a; font-size: 13px; vertical-align: 2px;
+    }
   </style>
 </head>
 <body>
@@ -269,6 +289,9 @@
       </button>
       <button type="button" id="live-mode-btn" disabled>
         即時（MEC）
+      </button>
+      <button type="button" id="playback-mode-btn" disabled>
+        歷史回放
       </button>
     </div>
   </header>
@@ -351,12 +374,28 @@
   <section id="live-panel"
            class="card"
            style="display:none; margin:24px auto 0; max-width:1352px;">
-    <h2>即時監控｜MEC 即時資料</h2>
-    <p class="note">
+    <h2 id="live-title">即時監控｜MEC 即時資料</h2>
+    <p id="live-desc" class="note">
       VM1 匯聚服務每 0.5 秒向兩個路口的 MEC App 拉取最新推論結果（/api/live）。
       車輛位置為 SUMO 座標，畫面顯示路口中心 ±100 m；滑鼠移到車上可看細節。
     </p>
     <p id="live-status" class="note" role="status" aria-live="polite">尚未連線</p>
+
+    <!-- 歷史回放模式才顯示（11/27） -->
+    <div id="playback-controls" style="display:none;">
+      <div class="pb-group">
+        <select id="playback-file" aria-label="選擇錄製"></select>
+      </div>
+      <div class="pb-group">
+        <button type="button" id="playback-back" title="上一步 0.1 秒（暫停時，←）">◀ 0.1s</button>
+        <button type="button" id="playback-play" title="播放／暫停（空白鍵）">▶ 播放</button>
+        <button type="button" id="playback-fwd" title="下一步 0.1 秒（暫停時，→）">0.1s ▶</button>
+      </div>
+      <div class="pb-group" id="playback-speeds" role="group" aria-label="播放速度"></div>
+      <button type="button" id="playback-next-danger" title="跳到下一筆「危險」警示並暫停">跳到下一個危險 ⏭</button>
+      <input type="range" id="playback-range" min="0" max="0" step="1" value="0" aria-label="回放進度">
+      <span id="playback-time">—</span>
+    </div>
 
     <div class="grid" style="margin-bottom:0;">
       <div class="live-node">
@@ -382,7 +421,7 @@
       <span>連線只在注意／危險時畫</span>
     </div>
 
-    <h3 style="margin:0 0 10px; font-size:16px;">最近警示（即時）</h3>
+    <h3 id="live-alerts-title" style="margin:0 0 10px; font-size:16px;">最近警示（即時）</h3>
     <div id="live-alerts" class="live-alerts"><p class="note" style="padding:0 12px;">等待資料</p></div>
   </section>
   <main>
@@ -1476,6 +1515,7 @@ const LIVE_SVG_NS = "http://www.w3.org/2000/svg";
 const liveLayers = {};          // 路口 → 每次更新要清掉重畫的 <g>
 let livePollTimer = null;
 let livePollBusy = false;
+let dashboardMode = "history";  // 目前模式；即時輪詢的回應晚到時用來判斷要不要畫
 
 function liveSvg(tag, attrs, parent) {
   const element = document.createElementNS(LIVE_SVG_NS, tag);
@@ -1633,7 +1673,16 @@ function renderLiveStats(node, info, offMap) {
   const stale = !info || !info.ok ||
     !(typeof info.last_ok_age_s === "number" && info.last_ok_age_s <= LIVE_STALE_S);
 
-  if (!info) {
+  if (info && info.playback) {
+    // 歷史回放：資料來自檔案，不顯示「MEC 連線正常」，避免誤以為現在連線中
+    items.push(["回放（非即時）"]);
+    if (info.ended) items.push([`${node} 錄製已結束`, true]);
+    items.push([`車輛 ${info.vehicles}` + (offMap ? `（畫面外 ${offMap}）` : "")]);
+    items.push([`錄製時每秒 ${info.rate_hz ?? "—"} 筆`]);
+    items.push([`MEC 處理 ${liveFixed(info.median_mec_ms, 3, " ms")}`]);
+    items.push([`推論 ${liveFixed(info.median_t3_ms, 3, " ms")}`]);
+    items.push([`模型 round ${info.model_round ?? "—"}`]);
+  } else if (!info) {
     items.push(["沒有這個路口的資料", true]);
   } else {
     items.push([stale
@@ -1656,14 +1705,14 @@ function renderLiveStats(node, info, offMap) {
   }));
 }
 
-function renderLiveAlerts(alerts) {
+function renderLiveAlerts(alerts, emptyText) {
   const box = document.getElementById("live-alerts");
 
   if (!alerts || alerts.length === 0) {
     const p = document.createElement("p");
     p.className = "note";
     p.style.padding = "0 12px";
-    p.textContent = "匯聚服務啟動以來還沒有注意或危險事件";
+    p.textContent = emptyText ?? "匯聚服務啟動以來還沒有注意或危險事件";
     box.replaceChildren(p);
     return;
   }
@@ -1681,9 +1730,9 @@ function renderLiveAlerts(alerts) {
     const row = table.insertRow();
     const [conflictText, distText] = liveConflictText(a);
     const cells = [
-      typeof a.ts === "number"
+      (typeof a.ts === "number"
         ? new Date(a.ts * 1000).toLocaleTimeString("zh-TW", { hour12: false })
-        : "—",
+        : "—") + (typeof a.t === "number" ? `（回放 ${a.t.toFixed(1)} s）` : ""),
       a.node,
       a.vehicle_id ?? "—",
       LIVE_LEVEL_NAME[a.level] ?? "未知",
@@ -1738,8 +1787,11 @@ async function pollLiveOnce() {
     if (!response.ok) {
       throw new Error("HTTP " + response.status);
     }
-    renderLive(await response.json());
+    const data = await response.json();
+    if (dashboardMode !== "live") return;
+    renderLive(data);
   } catch (error) {
+    if (dashboardMode !== "live") return;
     console.error("即時資料輪詢失敗：", error);
     const status = document.getElementById("live-status");
     status.textContent = "無法連到匯聚服務（/api/live）：" + error.message;
@@ -1761,6 +1813,319 @@ function stopLivePolling() {
   }
 }
 
+// ===== 歷史回放模式：播放 make_replay.py 轉好的錄製檔（11/27）=====
+// 資料是錄好的真實 MEC 推論結果（record_live 錄 /recent），不是即時連線。
+// 每個時刻組成跟 /api/live 相同形狀，交給 renderLiveMap／renderLiveStats／renderLiveAlerts 畫。
+// 時間軸用 sim_time（每格 0.1 秒），1× = 真實車速；A、B 共用一個播放時鐘。
+// 有新錄製：python3 dashboard/make_replay.py <錄製資料夾> -o dashboard/replay_live_YYYYMMDD.json，
+// 再在下面陣列加一筆（檔名要符合 server.py 白名單 replay_live_YYYYMMDD）。
+const PLAYBACK_FILES = [
+  { file: "./replay_live_20261126.json", label: "2026-11-26 23:55–00:05 錄製" }
+];
+const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 2];
+const PLAYBACK_MAX_DT_S = 0.25;    // 分頁切走再回來時，一次最多前進這麼多（真實秒數）
+
+const playbackCache = new Map();   // 檔名 → 已載入的資料
+const playback = {
+  data: null, file: null,
+  t: 0, duration: 0, speed: 1,
+  playing: false, raf: null, lastNow: null, shownStep: -1
+};
+
+const pbStep = t => Math.floor(t * 10 + 1e-6);    // 回放時間 → 格數（每格 0.1 秒）
+
+async function loadPlaybackFile(file) {
+  if (playbackCache.has(file)) return playbackCache.get(file);
+  const response = await fetch(file, { cache: "no-cache" });
+  if (!response.ok) throw new Error(`${file}：HTTP ${response.status}`);
+  const data = await response.json();
+  if (data.version !== 1) throw new Error(`${file}：不認得的格式版本 ${data.version}`);
+  const col = Object.fromEntries(data.fields.map((name, i) => [name, i]));
+  const scol = Object.fromEntries(data.stat_fields.map((name, i) => [name, i]));
+  data._col = col;
+  data._scol = scol;
+  data._alertSteps = data.alerts.map(a => Math.round(a.t * 10));   // 已依 t 排序
+  playbackCache.set(file, data);
+  return data;
+}
+
+// 某個時刻 → 跟 /api/live 相同形狀的資料
+function playbackSnapshot(data, step) {
+  const c = data._col;
+  const sc = data._scol;
+  const nodes = {};
+  const vehicles = [];
+
+  for (const [node, nd] of Object.entries(data.nodes)) {
+    const k = Math.min(step, nd.frames.length - 1);
+    const ref = i => (i == null ? null : nd.ids[i]);
+    for (const row of nd.frames[k]) {
+      const risk_pred = row[c.risk_pred];
+      const risk_rule = row[c.risk_rule];
+      vehicles.push({
+        node,
+        vehicle_id: nd.ids[row[c.vid]],
+        x: row[c.x], y: row[c.y], heading: row[c.heading], speed: row[c.speed],
+        lane_id: nd.lanes[row[c.lane]],
+        risk_pred, risk_rule,
+        level: Math.max(risk_pred ?? 0, risk_rule ?? 0, 0),   // 同 server.py _level
+        conflict_with: ref(row[c.conflict_with]),
+        rule_target: ref(row[c.rule_target]),
+        rel_dist: row[c.rel_dist], ttc_now: row[c.ttc_now], t3_infer_ms: row[c.t3_infer_ms],
+        sim_time: Math.round((nd.t0 + k * nd.step) * 10) / 10
+      });
+    }
+    const st = nd.stats[k];
+    nodes[node] = {
+      playback: true,
+      ended: step > nd.frames.length - 1,
+      t: k * nd.step,
+      vehicles: st[sc.vehicles],
+      rate_hz: st[sc.rate_hz],
+      median_mec_ms: st[sc.median_mec_ms],
+      median_t3_ms: st[sc.median_t3_ms],
+      model_round: nd.model_round
+    };
+  }
+
+  // 回放時間之前的警示：最新在上，最多 30 列
+  let hi = data._alertSteps.length;   // 第一個 > step 的位置
+  let lo = 0;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (data._alertSteps[mid] <= step) lo = mid + 1; else hi = mid;
+  }
+  const alerts = data.alerts.slice(Math.max(0, lo - 30), lo).reverse();
+
+  return { nodes, vehicles, alerts };
+}
+
+function playbackTimeText(snap) {
+  return Object.entries(snap.nodes).map(([node, info]) =>
+    `${node} ${info.t.toFixed(1)} s` + (info.ended ? "（錄製已結束）" : "")
+  ).join("／");
+}
+
+function renderPlayback(force = false) {
+  const data = playback.data;
+  if (!data) return;
+  const step = pbStep(playback.t);
+  if (!force && step === playback.shownStep) return;   // 時間步沒變就不重畫
+  playback.shownStep = step;
+
+  const snap = playbackSnapshot(data, step);
+  for (const node of Object.keys(data.nodes)) {
+    const mine = snap.vehicles.filter(v => v.node === node);
+    const offMap = renderLiveMap(node, mine);
+    renderLiveStats(node, snap.nodes[node], offMap);
+  }
+  renderLiveAlerts(snap.alerts, "回放到目前為止還沒有注意或危險事件");
+
+  const timeText = playbackTimeText(snap);
+  document.getElementById("playback-time").textContent =
+    `回放時間 ${timeText}　｜　${playback.speed}×`;
+  const range = document.getElementById("playback-range");
+  if (Number(range.value) !== step) range.value = String(step);
+
+  const status = document.getElementById("live-status");
+  status.textContent =
+    `回放時間 ${timeText}｜${playback.speed}× = ${playback.speed} 倍真實車速（依 sim_time）｜` +
+    "「MEC 處理」是錄製當時 T2+T3 最近 1000 筆中位數，不是端到端延遲";
+  status.style.color = "";
+}
+
+function renderPlaybackButtons() {
+  document.getElementById("playback-play").textContent =
+    playback.playing ? "⏸ 暫停" : (playback.t >= playback.duration ? "↺ 重播" : "▶ 播放");
+  document.getElementById("playback-back").disabled = playback.playing;
+  document.getElementById("playback-fwd").disabled = playback.playing;
+  for (const button of document.querySelectorAll("#playback-speeds button")) {
+    button.classList.toggle("active", Number(button.dataset.speed) === playback.speed);
+  }
+}
+
+function playbackTick(now) {
+  if (!playback.playing) return;
+  if (playback.lastNow !== null) {
+    const dt = Math.min((now - playback.lastNow) / 1000, PLAYBACK_MAX_DT_S);
+    playback.t += dt * playback.speed;
+  }
+  playback.lastNow = now;
+  if (playback.t >= playback.duration) {
+    playback.t = playback.duration;
+    renderPlayback();
+    pausePlayback();
+    return;
+  }
+  renderPlayback();
+  playback.raf = requestAnimationFrame(playbackTick);
+}
+
+function playPlayback() {
+  if (!playback.data || playback.playing) return;
+  if (playback.t >= playback.duration) playback.t = 0;   // 播完再按＝從頭
+  playback.playing = true;
+  playback.lastNow = null;
+  playback.raf = requestAnimationFrame(playbackTick);
+  renderPlaybackButtons();
+}
+
+function pausePlayback() {
+  playback.playing = false;
+  if (playback.raf !== null) cancelAnimationFrame(playback.raf);
+  playback.raf = null;
+  playback.lastNow = null;
+  renderPlaybackButtons();
+}
+
+function togglePlayback() {
+  if (playback.playing) pausePlayback(); else playPlayback();
+}
+
+function seekPlayback(t) {
+  // 對齊到格子，避免浮點誤差讓畫面停在上一格
+  playback.t = Math.min(Math.max(0, Math.round(t * 10) / 10), playback.duration);
+  renderPlayback();
+  renderPlaybackButtons();
+}
+
+function stepPlayback(delta) {
+  if (playback.playing) return;
+  seekPlayback(pbStep(playback.t) / 10 + delta);
+}
+
+function jumpToNextDanger() {
+  const data = playback.data;
+  if (!data) return;
+  const step = pbStep(playback.t);
+  const index = data.alerts.findIndex((a, i) => a.level === 2 && data._alertSteps[i] > step);
+  pausePlayback();
+  if (index < 0) {
+    const status = document.getElementById("live-status");
+    status.textContent = "這之後沒有「危險」警示了";
+    status.style.color = "#facc15";
+    return;
+  }
+  seekPlayback(data._alertSteps[index] / 10);
+}
+
+async function initializePlayback(file) {
+  const status = document.getElementById("live-status");
+  if (playback.file !== file || !playback.data) {
+    pausePlayback();
+    status.textContent = "載入錄製資料中…";
+    status.style.color = "";
+    const data = await loadPlaybackFile(file);
+    playback.data = data;
+    playback.file = file;
+    playback.duration = Math.max(...Object.values(data.nodes).map(n => n.duration));
+    playback.t = 0;
+    document.getElementById("playback-range").max = String(pbStep(playback.duration));
+  }
+  renderPlayback(true);
+  renderPlaybackButtons();
+}
+
+function playbackSourceText() {
+  const m = playback.data?.meta;
+  return m
+    ? `資料來源：歷史回放：${m.start}–${m.end} 錄製的真實 MEC 推論結果（非即時）`
+    : "資料來源：歷史回放（非即時）";
+}
+
+// 控制列只建一次
+(function setupPlaybackControls() {
+  const select = document.getElementById("playback-file");
+  for (const { file, label } of PLAYBACK_FILES) {
+    select.appendChild(new Option(label, file));
+  }
+  select.addEventListener("change", () => {
+    initializePlayback(select.value).then(() => {
+      document.querySelector("header .status").textContent = playbackSourceText();
+    }).catch(showPlaybackError);
+  });
+
+  const speeds = document.getElementById("playback-speeds");
+  for (const speed of PLAYBACK_SPEEDS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.speed = String(speed);
+    button.textContent = speed + "×";
+    button.addEventListener("click", () => {
+      playback.speed = speed;
+      renderPlaybackButtons();
+      renderPlayback(true);
+    });
+    speeds.appendChild(button);
+  }
+
+  document.getElementById("playback-play").addEventListener("click", togglePlayback);
+  document.getElementById("playback-back").addEventListener("click", () => stepPlayback(-0.1));
+  document.getElementById("playback-fwd").addEventListener("click", () => stepPlayback(0.1));
+  document.getElementById("playback-next-danger").addEventListener("click", jumpToNextDanger);
+  document.getElementById("playback-range").addEventListener("input", event => {
+    seekPlayback(Number(event.target.value) / 10);
+  });
+
+  // 空白鍵播放／暫停、←／→ 前後一步（只在回放模式、且不是在選單裡打字時）
+  document.addEventListener("keydown", event => {
+    if (dashboardMode !== "playback" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const tag = event.target.tagName;
+    if (tag === "SELECT" || tag === "TEXTAREA" ||
+        (tag === "INPUT" && event.target.type !== "range")) return;
+    if (event.key === " ") {
+      event.preventDefault();          // 不要捲動頁面，也不要觸發聚焦中按鈕的 click
+      if (!event.repeat) togglePlayback();
+    } else if (tag !== "INPUT" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      stepPlayback(event.key === "ArrowLeft" ? -0.1 : 0.1);
+    }
+  });
+  document.addEventListener("keyup", event => {
+    if (dashboardMode === "playback" && event.key === " ") event.preventDefault();
+  });
+})();
+
+function showPlaybackError(error) {
+  console.error("歷史回放失敗：", error);
+  const status = document.getElementById("live-status");
+  status.textContent = "無法載入錄製資料：" + error.message;
+  status.style.color = "#f87171";
+}
+
+// 即時／回放共用 live-panel，切換時換標題與說明
+const LIVE_PANEL_TEXT = {
+  live: {
+    title: "即時監控｜MEC 即時資料",
+    desc: "VM1 匯聚服務每 0.5 秒向兩個路口的 MEC App 拉取最新推論結果（/api/live）。" +
+          "車輛位置為 SUMO 座標，畫面顯示路口中心 ±100 m；滑鼠移到車上可看細節。",
+    alerts: "最近警示（即時）"
+  },
+  playback: {
+    title: "歷史回放｜錄好的真實 MEC 推論結果（非即時）",
+    desc: "回放 record_live 錄下的 MEC /recent 全部推論結果，畫面與即時模式相同。" +
+          "時間軸用 SUMO sim_time，1× = 真實車速；錄製當時 sender 跟不上真實速度" +
+          "（A 約 0.16×、B 約 0.3×），所以即時模式的畫面其實是慢動作。滑鼠移到車上可看細節。",
+    alerts: "最近警示（回放時間之前；時間欄為原始錄製時間）"
+  }
+};
+
+function setLivePanelText(mode) {
+  const text = LIVE_PANEL_TEXT[mode];
+  document.getElementById("live-title").textContent = text.title;
+  document.getElementById("live-desc").textContent = text.desc;
+  document.getElementById("live-alerts-title").textContent = text.alerts;
+  document.getElementById("playback-controls").style.display =
+    mode === "playback" ? "" : "none";
+  // 兩種模式共用同一組 SVG／統計／警示表：切換時先清掉上一個模式留下的畫面
+  for (const node of ["A", "B"]) {
+    if (liveLayers[node]) liveLayers[node].replaceChildren();
+    document.getElementById("live-stats-" + node.toLowerCase()).replaceChildren();
+  }
+  renderLiveAlerts([], "等待資料");
+  playback.shownStep = -1;
+}
+
 async function setDashboardMode(mode) {
   const localPanel = document.getElementById("local-monitor-panel");
   const replayPanel = document.getElementById("replay-panel");
@@ -1770,20 +2135,28 @@ async function setDashboardMode(mode) {
   const localButton = document.getElementById("local-mode-btn");
   const replayButton = document.getElementById("replay-mode-btn");
   const liveButton = document.getElementById("live-mode-btn");
+  const playbackButton = document.getElementById("playback-mode-btn");
 
   const historyMain = document.querySelector("body > main");
   const status = document.querySelector("header .status");
 
   if (
     !localPanel || !replayPanel || !livePanel ||
-    !historyButton || !localButton || !replayButton || !liveButton ||
+    !historyButton || !localButton || !replayButton || !liveButton || !playbackButton ||
     !historyMain || !status
   ) {
     throw new Error("Dashboard mode elements missing");
   }
 
-  if (!["history", "local", "replay", "live"].includes(mode)) {
+  if (!["history", "local", "replay", "live", "playback"].includes(mode)) {
     throw new Error("Unknown dashboard mode: " + mode);
+  }
+
+  const previousMode = dashboardMode;
+  dashboardMode = mode;
+  if (mode !== "playback") pausePlayback();      // 切出回放就停止播放
+  if ((mode === "live" || mode === "playback") && mode !== previousMode) {
+    setLivePanelText(mode);
   }
 
   // Load data before switching the visible mode.
@@ -1808,22 +2181,36 @@ async function setDashboardMode(mode) {
     await pollLiveOnce();
     startLivePolling();
   } else {
-    stopLivePolling();
+    stopLivePolling();                           // 切進回放（或其他模式）就停止即時輪詢
+  }
+
+  if (mode === "playback") {
+    livePanel.style.display = "block";           // 先顯示面板，載入中的訊息才看得到
+    try {
+      await initializePlayback(document.getElementById("playback-file").value);
+    } catch (error) {
+      showPlaybackError(error);
+    }
   }
 
   historyMain.style.display = mode === "history" ? "" : "none";
   localPanel.style.display = mode === "local" ? "block" : "none";
   replayPanel.style.display = mode === "replay" ? "block" : "none";
-  livePanel.style.display = mode === "live" ? "block" : "none";
+  livePanel.style.display = mode === "live" || mode === "playback" ? "block" : "none";
 
   historyButton.classList.toggle("active", mode === "history");
   localButton.classList.toggle("active", mode === "local");
   replayButton.classList.toggle("active", mode === "replay");
   liveButton.classList.toggle("active", mode === "live");
+  playbackButton.classList.toggle("active", mode === "playback");
 
   if (mode === "live") {
     status.textContent =
       "資料來源：MEC 即時資料（VM1 匯聚服務，經 Kong）";
+  }
+
+  if (mode === "playback") {
+    status.textContent = playbackSourceText();
   }
 
   if (mode === "local") {
@@ -1849,10 +2236,20 @@ const replayModeButton =
 const liveModeButton =
   document.getElementById("live-mode-btn");
 
+const playbackModeButton =
+  document.getElementById("playback-mode-btn");
+
 historyModeButton.disabled = false;
 localModeButton.disabled = false;
 replayModeButton.disabled = false;
 liveModeButton.disabled = false;
+playbackModeButton.disabled = false;
+
+playbackModeButton.addEventListener("click", () => {
+  setDashboardMode("playback").catch(error => {
+    console.error("切換歷史回放失敗：", error);
+  });
+});
 
 liveModeButton.addEventListener("click", () => {
   setDashboardMode("live").catch(error => {
