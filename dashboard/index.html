@@ -1538,7 +1538,7 @@ const LIVE_NO_CONFLICT_TEXT = "無（依自車狀態判斷）";
 
 function liveNoConflict(x) {
   const none = x.conflict_with == null || x.conflict_with === "";
-  return none && typeof x.rel_dist === "number" && x.rel_dist >= 99.9;
+  return none && typeof x.rel_dist === "number" && x.rel_dist >= 100;
 }
 
 // 回傳 [衝突對象, 距離] 兩欄要顯示的文字
