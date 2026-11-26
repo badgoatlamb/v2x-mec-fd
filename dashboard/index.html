@@ -1532,6 +1532,21 @@ function liveFixed(value, digits, unit) {
     : "—";
 }
 
+// 無衝突對象：features.py 在 100 m 內找不到撞得到的車時，conflict_with 為空、rel_dist 填上限 100。
+// 這時的 100 不是「100 m 外有車」，而是模型只依自車狀態判斷（使用者 11/26 決定選 C）。
+const LIVE_NO_CONFLICT_TEXT = "無（依自車狀態判斷）";
+
+function liveNoConflict(x) {
+  const none = x.conflict_with == null || x.conflict_with === "";
+  return none && typeof x.rel_dist === "number" && x.rel_dist >= 99.9;
+}
+
+// 回傳 [衝突對象, 距離] 兩欄要顯示的文字
+function liveConflictText(x) {
+  if (liveNoConflict(x)) return [LIVE_NO_CONFLICT_TEXT, "—"];
+  return [x.conflict_with ?? "—", liveFixed(x.rel_dist, 1, " m")];
+}
+
 function renderLiveMap(node, vehicles) {
   const layer = liveLayers[node] ?? drawLiveStatic(node);
   layer.replaceChildren();
@@ -1584,12 +1599,13 @@ function renderLiveMap(node, vehicles) {
     }, car);
 
     const title = liveSvg("title", {}, car);
+    const [conflictText, distText] = liveConflictText(v);
     title.textContent =
       `${v.vehicle_id}｜${LIVE_LEVEL_NAME[v.level] ?? "未知"}` +
       `（模型 ${v.risk_pred ?? "—"}／規則 ${v.risk_rule ?? "—"}）\n` +
       `速度 ${liveFixed(v.speed * 3.6, 1, " km/h")}｜車道 ${v.lane_id ?? "—"}\n` +
-      `TTC ${liveFixed(v.ttc_now, 2, " s")}｜距離 ${liveFixed(v.rel_dist, 1, " m")}\n` +
-      `衝突對象 ${v.conflict_with ?? "—"}｜前車 ${v.rule_target ?? "—"}`;
+      `TTC ${liveFixed(v.ttc_now, 2, " s")}｜距離 ${distText}\n` +
+      `衝突對象 ${conflictText}｜前車 ${v.rule_target ?? "—"}`;
 
     if (v.level >= 1) {
       const text = liveSvg("text", {
@@ -1663,6 +1679,7 @@ function renderLiveAlerts(alerts) {
 
   for (const a of alerts.slice(0, 30)) {
     const row = table.insertRow();
+    const [conflictText, distText] = liveConflictText(a);
     const cells = [
       typeof a.ts === "number"
         ? new Date(a.ts * 1000).toLocaleTimeString("zh-TW", { hour12: false })
@@ -1670,10 +1687,10 @@ function renderLiveAlerts(alerts) {
       a.node,
       a.vehicle_id ?? "—",
       LIVE_LEVEL_NAME[a.level] ?? "未知",
-      a.conflict_with ?? "—",
+      conflictText,
       a.rule_target ?? "—",
       liveFixed(a.ttc_now, 2, " s"),
-      liveFixed(a.rel_dist, 1, " m"),
+      distText,
       liveFixed(a.t3_infer_ms, 3, " ms")
     ];
     cells.forEach((value, index) => {
