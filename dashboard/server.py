@@ -7,6 +7,7 @@
                                                                     ├ GET /           面板（Ariel 的 index.html）
                                                                     ├ GET /api/live   彙整後的即時資料
                                                                     ├ GET /live.json  與 Ariel live.json 相同格式
+                                                                    ├ GET /replay_live_YYYYMMDD.json  歷史回放檔
                                                                     └ GET /healthz
     瀏覽器 → Kong /mec/dash/… →（strip_path）→ 本服務收到 /…
 
@@ -30,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import statistics
 import time
 from collections import deque
@@ -276,12 +278,22 @@ async def live_json() -> dict[str, Any]:
     return AGG.ariel_live()
 
 
+# 歷史回放檔（dashboard/make_replay.py 產生，不進 git）：完整比對，防止路徑穿越
+_PLAYBACK_NAME = re.compile(r"replay_live_\d{8}")
+
+
 @app.get("/{name}.json")
 async def static_json(name: str) -> FileResponse:
-    """data.json、replay.json：先照舊提供 git 裡的靜態檔（Ariel 的歷史資料與重播）。"""
-    if name not in ("data", "replay"):
-        raise HTTPException(404)
-    return FileResponse(HERE / f"{name}.json", headers={"Cache-Control": "no-store"})
+    """data.json、replay.json：先照舊提供 git 裡的靜態檔（Ariel 的歷史資料與重播）。
+    replay_live_YYYYMMDD.json：歷史回放模式的錄製資料，檔案不存在回 404。"""
+    if name in ("data", "replay"):
+        return FileResponse(HERE / f"{name}.json", headers={"Cache-Control": "no-store"})
+    if _PLAYBACK_NAME.fullmatch(name):
+        path = HERE / f"{name}.json"
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, headers={"Cache-Control": "no-cache"})
+    raise HTTPException(404)
 
 
 @app.get("/healthz")

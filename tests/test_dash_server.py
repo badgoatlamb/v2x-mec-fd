@@ -100,6 +100,24 @@ with TestClient(D.app) as c:
     check("其他 .json 不給（404）", c.get("/secret.json").status_code == 404)
     check("GET /healthz", c.get("/healthz").json()["status"] == "ok")
 
+    # 歷史回放檔白名單：replay_live_YYYYMMDD（完整比對），檔案不存在 404
+    pb = pathlib.Path(tempfile.mkdtemp())
+    orig_here = D.HERE
+    try:
+        (pb / "replay_live_20990101.json").write_text('{"version":1}', encoding="utf-8")
+        (pb / "server.json").write_text("{}", encoding="utf-8")
+        D.HERE = pb
+        r = c.get("/replay_live_20990101.json")
+        check("GET /replay_live_YYYYMMDD.json 200", r.status_code == 200 and r.json() == {"version": 1})
+        check("回放檔不存在 → 404", c.get("/replay_live_20990102.json").status_code == 404)
+        bad = ["/replay_live_2099.json", "/replay_live_20990101x.json", "/xreplay_live_20990101.json",
+               "/server.json", "/foo.json", "/..%2Fserver.json", "/replay_live_20990101%2F..%2Fserver.json"]
+        codes = {u: c.get(u).status_code for u in bad}
+        check("不合規則的名稱一律 404", all(v == 404 for v in codes.values()), str(codes))
+    finally:
+        D.HERE = orig_here
+        shutil.rmtree(pb, ignore_errors=True)
+
 print("\n[dash] 接真正的 MEC App /recent")
 from mec_app import config                         # noqa: E402
 import mec_app.app as A                            # noqa: E402
