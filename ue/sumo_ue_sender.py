@@ -19,6 +19,10 @@
     # 即時模式（VM2，需要 SUMO）
     python ue/sumo_ue_sender.py --intersection A --interface uesimtun0
 
+    # 展示用即時模式（待處理 #13）：關掉 SSM 的設定檔、只放 30% 車、每步至少 0.1 秒
+    python ue/sumo_ue_sender.py --intersection A --interface uesimtun0 \
+        --sumocfg demo.sumocfg --scale 0.3 --pace
+
     # 重播模式（任何機器）
     python ue/sumo_ue_sender.py --intersection A --replay sumo/intersection_a/states.jsonl.gz
 
@@ -137,7 +141,22 @@ def iter_replay(path, step_length: float, realtime: bool):
         yield cur, batch
 
 
-def iter_traci(scenario: str, cfg: dict, inter: str):
+def resolve_sumocfg(override: str | None, scen: dict) -> pathlib.Path:
+    """--sumocfg 只給檔名時，到該路口的場景資料夾找（例如 demo.sumocfg）；否則當路徑。"""
+    if not override:
+        return config.path(scen["dir"], scen["config"])
+    p = pathlib.Path(override)
+    if not p.is_absolute() and p.parent == pathlib.Path("."):
+        cand = config.path(scen["dir"], override)
+        if cand.exists():
+            return cand
+    if not p.exists():
+        raise SystemExit(f"找不到 SUMO 設定檔 {override}")
+    return p.resolve()
+
+
+def iter_traci(scenario: str, cfg: dict, inter: str,
+               sumocfg_override: str | None = None, scale: float | None = None):
     """即時模式：TraCI 驅動 SUMO，每步產出該步所有車輛的 BSM。
 
     狀態擷取直接呼叫 training.build_dataset.iter_states——與建資料集用的是
@@ -150,10 +169,13 @@ def iter_traci(scenario: str, cfg: dict, inter: str):
                          "或改用 --replay 模式。")
     from training.build_dataset import _sumo_binary, iter_states
     scen = cfg["sumo"]["scenarios"][scenario]
-    sumocfg = config.path(scen["dir"], scen["config"])
+    sumocfg = resolve_sumocfg(sumocfg_override, scen)
     binary = _sumo_binary()
-    traci.start([binary, "-c", str(sumocfg),
-                 "--step-length", str(cfg["sumo"]["step_length"])])
+    cmd = [binary, "-c", str(sumocfg), "--step-length", str(cfg["sumo"]["step_length"])]
+    if scale is not None:
+        cmd += ["--scale", str(scale)]           # 車流倍率：0.3 = 只放原本 30% 的車
+    print(f"SUMO 設定檔 -> {sumocfg}" + (f"（scale {scale}）" if scale is not None else ""))
+    traci.start(cmd)
     try:
         for t, batch in iter_states(traci, inter):
             if batch:
@@ -175,6 +197,14 @@ def main(argv=None) -> int:
     ap.add_argument("--realtime", action="store_true",
                     help="重播時依 step-length 放慢到真實時間")
     ap.add_argument("--limit", type=int, default=None, help="只送前 N 筆")
+    ap.add_argument("--sumocfg", default=None,
+                    help="即時模式改用別的 SUMO 設定檔；只給檔名時到該路口的 sumo/ 資料夾找"
+                         "（展示用 demo.sumocfg：關掉 SSM，不會覆寫 ssm.xml.gz）")
+    ap.add_argument("--scale", type=float, default=None,
+                    help="即時模式的車流倍率（SUMO --scale），例如 0.3")
+    ap.add_argument("--pace", action="store_true",
+                    help="每個時間步至少花 step-length（0.1 秒）實際時間；"
+                         "車少時不會比真實快，送不完時不等待（不會追趕）")
     ap.add_argument("--timeout", type=float, default=5.0)
     ap.add_argument("--out", default=None,
                     help="UE 端延遲 log 路徑，預設 logs/ue_{路口}.jsonl")
@@ -187,17 +217,35 @@ def main(argv=None) -> int:
     out = pathlib.Path(a.out or config.path("logs", f"ue_{node}.jsonl"))
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    source = (iter_replay(a.replay, float(cfg["sumo"]["step_length"]), a.realtime)
+    if a.replay and (a.sumocfg or a.scale is not None):
+        raise SystemExit("--sumocfg、--scale 只能用在即時模式（不加 --replay）")
+    step_len = float(cfg["sumo"]["step_length"])
+    source = (iter_replay(a.replay, step_len, a.realtime)
               if a.replay else
-              iter_traci(cfg["nodes"][node]["scenario"], cfg, inter))
+              iter_traci(cfg["nodes"][node]["scenario"], cfg, inter, a.sumocfg, a.scale))
 
     print(f"路口 {inter} -> {url}\n延遲 log -> {out}")
     sent, errors, lat = 0, 0, []
     client = build_client(a.interface, a.timeout)
     t_start = time.time()
+    next_step = time.monotonic()                 # --pace：下一步最早開始的時間
+    sim_first, last_report = None, time.monotonic()
     try:
         with client, open(out, "a", encoding="utf-8") as fh:
             for sim_t, batch in source:
+                if a.pace:
+                    now = time.monotonic()
+                    if next_step > now:
+                        time.sleep(next_step - now)
+                    next_step = max(next_step, now) + step_len   # 落後就不追趕
+                now = time.monotonic()
+                if sim_first is None:
+                    sim_first = sim_t
+                elif now - last_report >= 30:    # 每 30 秒報一次：模擬時間、實際倍速
+                    last_report = now
+                    el = time.time() - t_start
+                    print(f"  sim {sim_t:.1f}s｜本步 {len(batch)} 台｜已送 {sent:,} 筆｜"
+                          f"倍速 {(sim_t - sim_first) / el:.2f}x", flush=True)
                 for rec in batch:
                     rec.setdefault("intersection", inter)
                     res = send_one(client, url, rec)
