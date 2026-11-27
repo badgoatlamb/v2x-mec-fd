@@ -226,6 +226,8 @@
       color: #cfe0f5;
     }
     .live-stats span.bad { color: #f87171; border-color: #f87171; }
+    .live-stats span.muted { color: #7b8ca3; }
+    .live-stats span.e2e { color: #e0f2fe; border-color: #38bdf8; font-weight: bold; }
     .live-legend {
       display: flex;
       flex-wrap: wrap;
@@ -815,6 +817,8 @@ const values = [
 // ===== 即時（MEC）模式：讀匯聚服務 /api/live，畫路口俯視圖（U5，11/25）=====
 const LIVE_POLL_MS = 500;      // 跟匯聚服務輪詢 MEC 的間隔相同
 const LIVE_STALE_S = 3;        // 匯聚服務超過幾秒沒成功拉到 MEC 就標示斷線
+const E2E_STALE_S = 5;         // sender 超過幾秒沒回報端到端延遲就顯示「未回報」（#5）
+const E2E_TITLE = "UE 經 5G 到 MEC 再回來的來回時間，VM2 自己計時；最近 1000 筆";
 const LIVE_VIEW = { x0: 100, y0: 100, size: 200 };   // SUMO 座標 100–300 m＝路口中心 ±100 m
 const LIVE_LEVEL_COLOR = { 0: "#4ade80", 1: "#facc15", 2: "#f87171" };
 const LIVE_LEVEL_NAME = { 0: "安全", 1: "注意", 2: "危險" };
@@ -1020,6 +1024,7 @@ function renderLiveStats(node, info, offMap) {
     if (info.ended) items.push([`${node} 錄製已結束`, true]);
     items.push([`車輛 ${info.vehicles}` + (offMap ? `（畫面外 ${offMap}）` : "")]);
     items.push([`錄製時每秒 ${info.rate_hz ?? "—"} 筆`]);
+    items.push(["端到端：錄製資料無", false, "muted", "錄製檔只有 MEC 端的紀錄，沒有 UE 量的端到端延遲"]);
     items.push([`MEC 處理 ${liveFixed(info.median_mec_ms, 3, " ms")}`]);
     items.push([`推論 ${liveFixed(info.median_t3_ms, 3, " ms")}`]);
     items.push([`模型 round ${info.model_round ?? "—"}`]);
@@ -1031,17 +1036,28 @@ function renderLiveStats(node, info, offMap) {
       : "MEC 連線正常", stale]);
     items.push([`車輛 ${info.vehicles}` + (offMap ? `（畫面外 ${offMap}）` : "")]);
     items.push([`每秒 ${info.rate_hz} 筆`]);
-    items.push([`MEC 處理 ${liveFixed(info.median_mec_ms, 3, " ms")}`]);
+    // 端到端（#5）：sender 每秒回報；超過 E2E_STALE_S 秒沒回報就不顯示舊數字
+    const e2eFresh = typeof info.e2e_age_s === "number" && info.e2e_age_s <= E2E_STALE_S &&
+      typeof info.median_e2e_ms === "number";
+    items.push(e2eFresh
+      ? [`端到端 ${info.median_e2e_ms.toFixed(2)} ms（p95 ${liveFixed(info.p95_e2e_ms, 1, "")}）`,
+         false, "e2e", E2E_TITLE]
+      : ["端到端：未回報", false, "muted",
+         E2E_TITLE + "（超過 " + E2E_STALE_S + " 秒沒收到 VM2 sender 的回報）"]);
+    items.push([`MEC 處理 ${liveFixed(info.median_mec_ms, 3, " ms")}`, false, "",
+                "MEC 內部特徵＋推論 T2+T3 中位數（最近 1000 筆）"]);
     items.push([`推論 ${liveFixed(info.median_t3_ms, 3, " ms")}`]);
     items.push([`漏 ${info.gap_total} 筆`, info.gap_total > 0]);
     if (info.restarts) items.push([`MEC 重啟 ${info.restarts} 次`, true]);
     items.push([`模型 round ${info.model_round ?? "—"}`]);
   }
 
-  box.replaceChildren(...items.map(([text, bad]) => {
+  box.replaceChildren(...items.map(([text, bad, cls, title]) => {
     const span = document.createElement("span");
     span.textContent = text;
     if (bad) span.className = "bad";
+    else if (cls) span.className = cls;
+    if (title) span.title = title;
     return span;
   }));
 }
@@ -1115,7 +1131,8 @@ function renderLive(data) {
       ? new Date(updated).toLocaleTimeString("zh-TW", { hour12: false })
       : "未提供") +
     `｜輪詢間隔 ${data.poll_interval_s} 秒｜` +
-    "「MEC 處理」是 T2+T3 中位數，不是端到端延遲";
+    "「端到端」是 UE 經 5G 到 MEC 再回來的來回時間（VM2 sender 計時、最近 1000 筆）；" +
+    "「MEC 處理」只是 MEC 內部 T2+T3 中位數";
   status.style.color = "";
 }
 

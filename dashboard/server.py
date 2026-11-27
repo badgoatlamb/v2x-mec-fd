@@ -6,10 +6,19 @@
     MEC App B  GET /recent?since=…  ┴─ 經 Kong，每 0.5 秒輪詢 ─→ 本服務（172.16.6.10:5010）
                                                                     ├ GET /           面板（Ariel 的 index.html）
                                                                     ├ GET /api/live   彙整後的即時資料
+                                                                    ├ POST /api/ue_report  UE 端到端延遲回報
                                                                     ├ GET /data.json  「歷史資料」模式的靜態檔
                                                                     ├ GET /replay_live_YYYYMMDD.json  歷史回放檔
                                                                     └ GET /healthz
     瀏覽器 → Kong /mec/dash/… →（strip_path）→ 本服務收到 /…
+
+    端到端延遲（待處理 #5，11/28）：T_total（UE 送出 → 5G → Kong → MEC → 回到 UE）只有 UE 量得到，
+    MEC 不知道。所以 VM2 的 sender 每 1 秒把這段期間量到的 T_total 原始值 POST 過來：
+
+    VM2 sender ──（同一個綁 uesimtun0 的 client，經 5G → Kong /mec/dash）──→ POST /api/ue_report
+        {"node": "a", "values": [1.71, …], "errors": 0, "sim_time": 123.4, "ts": …}
+    本服務每個路口留最近 1000 筆 → /api/live 的 median_e2e_ms、p95_e2e_ms、e2e_age_s…
+    只存在記憶體，本服務重啟就清空（預期行為）。不碰 MEC 推論路徑。
 
 設計重點：
 - 輪詢（pull）而非推送：不碰 MEC 的推論路徑，開幾個瀏覽器 MEC 都只被問一次
@@ -41,7 +50,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
 log = logging.getLogger("mec_dash")
@@ -57,6 +66,9 @@ VEHICLE_TTL_S = 5.0      # 幾秒沒收到這台車的新紀錄就從畫面移�
 ALERTS_MAX = 200         # 最近警示保留幾筆
 LAT_WINDOW = 1000        # 延遲中位數用最近幾筆算
 RATE_WINDOW_S = 5.0      # 每秒筆數用最近幾秒算
+E2E_WINDOW = 1000        # 端到端延遲用最近幾筆算
+E2E_REPORT_MAX = 2000    # 一次回報最多幾筆
+E2E_VALUE_MAX = 10000.0  # 單筆上限（ms，不含）；sender 逾時 5 秒，正常不會超過
 
 
 class NodeState:
@@ -76,6 +88,9 @@ class NodeState:
         self.t2t3 = deque(maxlen=LAT_WINDOW)        # MEC 處理時間 T2+T3（ms）
         self.t3 = deque(maxlen=LAT_WINDOW)          # 模型推論時間 T3（ms）
         self.counts = deque()                       # (收到時間, 累計筆數)，算每秒筆數
+        self.e2e = deque(maxlen=E2E_WINDOW)         # UE 回報的端到端 T_total（ms）
+        self.e2e_last: float | None = None          # 上次收到 UE 回報的時間
+        self.e2e_errors_total = 0                   # UE 回報的累計送出失敗數
 
     def rate_hz(self, now: float) -> float:
         while self.counts and now - self.counts[0][0] > RATE_WINDOW_S:
@@ -142,6 +157,16 @@ class Aggregator:
     def fail(self, node: str, err: str) -> None:
         self.nodes[node].error = err
 
+    def ue_report(self, node: str, values: list[float], errors: int = 0,
+                  now: float | None = None) -> None:
+        """吃進一次 UE 的端到端延遲回報（已驗證過的值）。"""
+        st = self.nodes[node]
+        st.e2e.extend(values)
+        st.e2e_errors_total += errors
+        if values:
+            # 只有失敗、沒有成功的值：不更新時間，面板過 5 秒就顯示「未回報」，不讓舊數字看起來是新的
+            st.e2e_last = time.time() if now is None else now
+
     @staticmethod
     def _alert(node: str, rec: dict[str, Any], lvl: int, now: float) -> dict[str, Any]:
         return {
@@ -179,6 +204,12 @@ class Aggregator:
                 "median_t3_ms": _median(st.t3),        # 模型推論 T3
                 "model_round": lat.get("model_round"),
                 "model_path": lat.get("model_path"),
+                # 端到端（UE 回報，最近 1000 筆）；e2e_age_s > 5 前端就當「未回報」
+                "median_e2e_ms": _median(st.e2e),
+                "p95_e2e_ms": _p95(st.e2e),
+                "e2e_count": len(st.e2e),
+                "e2e_age_s": None if st.e2e_last is None else round(now - st.e2e_last, 2),
+                "e2e_errors_total": st.e2e_errors_total,
             }
         vehicles = sorted(self.vehicles.values(), key=lambda v: (v["node"], -v["level"], str(v["vehicle_id"])))
         return {
@@ -187,13 +218,49 @@ class Aggregator:
             "nodes": nodes,
             "vehicles": [{k: v for k, v in x.items() if k != "seen"} for x in vehicles],
             "alerts": list(self.alerts)[:50],
-            # 端到端延遲（UE→MEC→UE，主打 1.5 ms）只有 UE 量得到，目前沒送到 MEC（U1）
-            "note": "median_mec_ms 為 MEC 處理時間 T2+T3，不是端到端延遲",
+            "note": ("median_mec_ms 為 MEC 處理時間 T2+T3；median_e2e_ms 為 UE 回報的端到端 "
+                     "T_total（UE→5G→MEC→5G→UE，VM2 自己計時），最近 1000 筆"),
         }
 
 
 def _median(d: deque) -> float | None:
     return round(statistics.median(d), 3) if d else None
+
+
+def _p95(d: deque) -> float | None:
+    """跟 sender 結束時印的 p95 同一種算法（排序後取第 int(n×0.95) 個）。"""
+    if not d:
+        return None
+    arr = sorted(d)
+    return round(arr[min(len(arr) - 1, int(len(arr) * 0.95))], 3)
+
+
+def _is_num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def validate_ue_report(body: Any) -> tuple[str, list[float], int]:
+    """驗證 POST /api/ue_report 的內容；不合法丟 ValueError（端點轉成 422）。"""
+    if not isinstance(body, dict):
+        raise ValueError("內容要是 JSON 物件")
+    node = body.get("node")
+    if not isinstance(node, str) or node.strip().upper() not in AGG.nodes:
+        raise ValueError(f"node 要是 {sorted(AGG.nodes)} 其中之一")
+    values = body.get("values")
+    if not isinstance(values, list):
+        raise ValueError("values 要是數字陣列")
+    if len(values) > E2E_REPORT_MAX:
+        raise ValueError(f"values 最多 {E2E_REPORT_MAX} 筆")
+    for v in values:
+        # v == v 排除 NaN
+        if not _is_num(v) or v != v or not (0 <= v < E2E_VALUE_MAX):
+            raise ValueError(f"values 每個值要是 0 ≤ v < {E2E_VALUE_MAX:g} 的數字")
+    errors = body.get("errors", 0)
+    if errors is None:
+        errors = 0
+    if not isinstance(errors, int) or isinstance(errors, bool) or errors < 0:
+        raise ValueError("errors 要是 ≥ 0 的整數")
+    return node.strip().upper(), [float(v) for v in values], errors
 
 
 AGG = Aggregator(NODES)
@@ -247,6 +314,21 @@ async def index() -> HTMLResponse:
 @app.get("/api/live")
 async def api_live() -> dict[str, Any]:
     return AGG.live()
+
+
+@app.post("/api/ue_report")
+async def api_ue_report(request: Request) -> dict[str, Any]:
+    """VM2 sender 每秒回報這段期間的端到端 T_total（ms）。不合法回 422。"""
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(422, "內容不是 JSON")
+    try:
+        node, values, errors = validate_ue_report(body)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    AGG.ue_report(node, values, errors)
+    return {"ok": True, "node": node, "accepted": len(values)}
 
 
 # 歷史回放檔（dashboard/make_replay.py 產生，不進 git）：完整比對，防止路徑穿越

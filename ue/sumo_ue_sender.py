@@ -28,6 +28,12 @@
 
     # Cloud 對照組（SPEC §8.1 的 MEC vs Cloud 延遲）
     python ue/sumo_ue_sender.py --intersection A --target http://<cloud>/v2x
+
+端到端延遲回報（待處理 #5，11/28）：
+    預設每 1 秒把這段期間成功的 T_total（ms）POST 給面板匯聚服務
+    （http://172.16.6.100/mec/dash/api/ue_report，用同一個綁 uesimtun0 的 client，經 5G），
+    面板即時模式因此能顯示端到端延遲。回報失敗（逾時 0.5 秒）只計數，不影響送 BSM。
+    --no-report 關掉；--target（Cloud 對照組）時預設不回報，要回報就明確給 --report-url。
 """
 from __future__ import annotations
 
@@ -113,6 +119,56 @@ def send_one(client: httpx.Client, url: str, rec: dict) -> dict:
         "risk_pred": body.get("risk_pred"), "risk_rule": body.get("risk_rule"),
         "ttc_now": body.get("ttc_now"),
     }
+
+
+REPORT_INTERVAL_S = 1.0     # 每累積幾秒（實際時間）回報一次
+REPORT_MAX_VALUES = 2000    # 一次最多送幾筆（超過取最後的）
+REPORT_TIMEOUT_S = 0.5      # 回報逾時；回報只是給面板看，不能拖慢送 BSM
+
+
+class E2EReporter:
+    """把 T_total 攢起來，每 ≥ 1 秒 POST 一次給匯聚服務（待處理 #5）。
+
+    任何例外都吞掉、只計數：回報失敗絕不能影響送 BSM。
+    """
+
+    def __init__(self, client: httpx.Client, url: str, node: str,
+                 interval: float = REPORT_INTERVAL_S, clock=time.monotonic) -> None:
+        self.client, self.url, self.node = client, url, node
+        self.interval, self.clock = interval, clock
+        self.values: list[float] = []
+        self.errors = 0
+        self.sim_time: float | None = None
+        self.last = clock()
+        self.ok = 0            # 回報成功次數
+        self.failed = 0        # 回報失敗次數
+
+    def add(self, res: dict, sim_time: float | None) -> None:
+        if "error" in res:
+            self.errors += 1
+        else:
+            self.values.append(res["t_total_ms"])
+        if sim_time is not None:
+            self.sim_time = sim_time
+
+    def maybe_flush(self) -> None:
+        if self.clock() - self.last >= self.interval:
+            self.flush()
+
+    def flush(self) -> None:
+        self.last = self.clock()
+        if not self.values and not self.errors:
+            return
+        vals = [round(v, 3) for v in self.values[-REPORT_MAX_VALUES:]]
+        body = {"node": self.node, "values": vals, "errors": self.errors,
+                "sim_time": self.sim_time, "ts": time.time()}
+        self.values, self.errors = [], 0
+        try:
+            r = self.client.post(self.url, json=body, timeout=REPORT_TIMEOUT_S)
+            r.raise_for_status()
+            self.ok += 1
+        except Exception:
+            self.failed += 1
 
 
 def iter_replay(path, step_length: float, realtime: bool):
@@ -205,6 +261,12 @@ def main(argv=None) -> int:
     ap.add_argument("--pace", action="store_true",
                     help="每個時間步至少花 step-length（0.1 秒）實際時間；"
                          "車少時不會比真實快，送不完時不等待（不會追趕）")
+    ap.add_argument("--report-url", default=None,
+                    help="端到端延遲回報網址（每 1 秒 POST 一次給面板匯聚服務），"
+                         "預設 http://<mep_gateway>/mec/dash/api/ue_report；"
+                         "--target 時預設不回報")
+    ap.add_argument("--no-report", action="store_true",
+                    help="不回報端到端延遲給面板")
     ap.add_argument("--timeout", type=float, default=5.0)
     ap.add_argument("--out", default=None,
                     help="UE 端延遲 log 路徑，預設 logs/ue_{路口}.jsonl")
@@ -227,11 +289,16 @@ def main(argv=None) -> int:
     print(f"路口 {inter} -> {url}\n延遲 log -> {out}")
     sent, errors, lat = 0, 0, []
     client = build_client(a.interface, a.timeout)
+    report_url = None
+    if not a.no_report and (a.report_url or not a.target):
+        report_url = a.report_url or f"http://{cfg['network']['mep_gateway']}/mec/dash/api/ue_report"
+    reporter = E2EReporter(client, report_url, node) if report_url else None
+    print(f"端到端延遲回報 -> {report_url or '關閉'}")
     t_start = time.time()
     next_step = time.monotonic()                 # --pace：下一步最早開始的時間
     sim_first, last_report = None, time.monotonic()
     try:
-        with client, open(out, "a", encoding="utf-8") as fh:
+        with open(out, "a", encoding="utf-8") as fh:
             for sim_t, batch in source:
                 if a.pace:
                     now = time.monotonic()
@@ -245,7 +312,9 @@ def main(argv=None) -> int:
                     last_report = now
                     el = time.time() - t_start
                     print(f"  sim {sim_t:.1f}s｜本步 {len(batch)} 台｜已送 {sent:,} 筆｜"
-                          f"倍速 {(sim_t - sim_first) / el:.2f}x", flush=True)
+                          f"倍速 {(sim_t - sim_first) / el:.2f}x"
+                          + (f"｜回報 成功 {reporter.ok}／失敗 {reporter.failed}" if reporter else ""),
+                          flush=True)
                 for rec in batch:
                     rec.setdefault("intersection", inter)
                     res = send_one(client, url, rec)
@@ -257,10 +326,19 @@ def main(argv=None) -> int:
                             print(f"  送出失敗：{res['error']}")
                     else:
                         lat.append(res["t_total_ms"])
+                    if reporter:
+                        reporter.add(res, sim_t)
+                        reporter.maybe_flush()
                     if a.limit and sent >= a.limit:
                         raise StopIteration
     except (KeyboardInterrupt, StopIteration):
         pass
+    finally:
+        try:
+            if reporter:
+                reporter.flush()                  # 最後一批（含 Ctrl+C、--limit 結束）
+        finally:
+            client.close()
 
     dur = time.time() - t_start
     print(f"\n送出 {sent:,} 筆（失敗 {errors}）耗時 {dur:.1f}s")

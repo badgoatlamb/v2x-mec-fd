@@ -111,6 +111,63 @@ with TestClient(D.app) as c:
         D.HERE = orig_here
         shutil.rmtree(pb, ignore_errors=True)
 
+print("\n[dash] 端到端延遲回報 POST /api/ue_report（#5）")
+agg3 = D.Aggregator(["A", "B"])
+D.AGG = agg3
+with TestClient(D.app) as c:
+    n0 = c.get("/api/live").json()["nodes"]["A"]
+    check("沒收過回報：中位數 null、age null、count 0",
+          n0["median_e2e_ms"] is None and n0["e2e_age_s"] is None and n0["e2e_count"] == 0, str(n0))
+    r = c.post("/api/ue_report", json={"node": "a", "values": [1.0, 2.0, 3.0, 4.0, 100.0],
+                                       "errors": 2, "sim_time": 12.3, "ts": time.time()})
+    check("合法回報 → 200（node 小寫也可）", r.status_code == 200 and r.json()["accepted"] == 5, r.text)
+    n = c.get("/api/live").json()["nodes"]["A"]
+    check("/api/live 中位數正確（1,2,3,4,100 → 3）", n["median_e2e_ms"] == 3.0, str(n))
+    check("/api/live p95 = 排序後第 int(n×0.95) 個（100）", n["p95_e2e_ms"] == 100.0, str(n))
+    check("e2e_count、e2e_errors_total", n["e2e_count"] == 5 and n["e2e_errors_total"] == 2, str(n))
+    check("剛回報 → e2e_age_s 很小", 0 <= n["e2e_age_s"] < 2, str(n["e2e_age_s"]))
+    check("B 沒回報不受影響", c.get("/api/live").json()["nodes"]["B"]["e2e_count"] == 0)
+    check("空陣列也算合法（只累計失敗數）",
+          c.post("/api/ue_report", json={"node": "B", "values": [], "errors": 1}).status_code == 200)
+    nb = c.get("/api/live").json()["nodes"]["B"]
+    check("只有失敗的回報不更新時間（面板會顯示未回報）",
+          nb["e2e_errors_total"] == 1 and nb["e2e_age_s"] is None, str(nb))
+
+    bad = {
+        "未知 node": {"node": "c", "values": [1.0]},
+        "沒有 node": {"values": [1.0]},
+        "太多筆（2001）": {"node": "a", "values": [1.0] * 2001},
+        "負值": {"node": "a", "values": [1.0, -0.1]},
+        "≥ 10000": {"node": "a", "values": [10000]},
+        "非數字字串": {"node": "a", "values": ["1.5"]},
+        "布林": {"node": "a", "values": [True]},
+        "null": {"node": "a", "values": [None]},
+        "values 不是陣列": {"node": "a", "values": 1.0},
+        "errors 負數": {"node": "a", "values": [1.0], "errors": -1},
+        "不是物件": [1, 2],
+    }
+    codes = {k: c.post("/api/ue_report", json=v).status_code for k, v in bad.items()}
+    check("不合法 → 422", all(v == 422 for v in codes.values()), str(codes))
+    r = c.post("/api/ue_report", content=b"not json", headers={"content-type": "application/json"})
+    check("不是 JSON → 422", r.status_code == 422, str(r.status_code))
+    check("不合法的回報沒被收進去", c.get("/api/live").json()["nodes"]["A"]["e2e_count"] == 5)
+    check("2000 筆剛好合法", c.post("/api/ue_report",
+                                  json={"node": "a", "values": [9999.999] * 2000}).status_code == 200)
+
+    # 超過 1000 筆只留最新
+    c.post("/api/ue_report", json={"node": "a", "values": [5.0] * 600})
+    c.post("/api/ue_report", json={"node": "a", "values": [7.0] * 500})
+    n = c.get("/api/live").json()["nodes"]["A"]
+    check("超過 1000 筆只留最新 1000（500×5 + 500×7 → 中位數 6）",
+          n["e2e_count"] == 1000 and n["median_e2e_ms"] == 6.0, str(n))
+
+agg4 = D.Aggregator(["A"])
+agg4.ue_report("A", [1.5], now=2000.0)
+check("age 計算：7.25 秒前回報 → 7.25",
+      agg4.live(now=2007.25)["nodes"]["A"]["e2e_age_s"] == 7.25)
+D.AGG = agg
+
+
 print("\n[dash] 接真正的 MEC App /recent")
 from mec_app import config                         # noqa: E402
 import mec_app.app as A                            # noqa: E402
