@@ -10,6 +10,7 @@
                                                                     ├ GET /showcase.json   「成果展示」模式的靜態檔
                                                                     ├ GET /data.json  「歷史資料」模式的靜態檔
                                                                     ├ GET /replay_live_YYYYMMDD.json  歷史回放檔
+                                                                    ├ GET /replay_fdcompare_a.json    協同對照回放檔
                                                                     └ GET /healthz
     瀏覽器 → Kong /mec/dash/… →（strip_path）→ 本服務收到 /…
 
@@ -332,8 +333,10 @@ async def api_ue_report(request: Request) -> dict[str, Any]:
     return {"ok": True, "node": node, "accepted": len(values)}
 
 
-# 歷史回放檔（dashboard/make_replay.py 產生，不進 git）：完整比對，防止路徑穿越
-_PLAYBACK_NAME = re.compile(r"replay_live_\d{8}")
+# 歷史回放檔：完整比對，防止路徑穿越
+#   replay_live_YYYYMMDD：dashboard/make_replay.py 產生（不進 git）
+#   replay_fdcompare_a：協同對照（dashboard/make_fd_compare.py 產生，進 git；11/28）
+_PLAYBACK_NAME = re.compile(r"replay_live_\d{8}|replay_fdcompare_a")
 
 
 @app.get("/{name}.json")
@@ -341,6 +344,7 @@ async def static_json(name: str) -> FileResponse:
     """data.json：「歷史資料」模式的靜態檔（git 裡）。
     showcase.json：「成果展示」模式的靜態檔（git 裡，dashboard/make_showcase.py 產生）。
     replay_live_YYYYMMDD.json：歷史回放模式的錄製資料，檔案不存在回 404。
+    replay_fdcompare_a.json：歷史回放「協同對照」（A 路口 5 件），檔案不存在回 404。
     /live.json、/replay.json（Ariel 的舊模式）11/27 拿掉（待處理 #21、#6）。"""
     if name in ("data", "showcase"):
         return FileResponse(HERE / f"{name}.json", headers={"Cache-Control": "no-store"})

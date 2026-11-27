@@ -103,7 +103,15 @@ with TestClient(D.app) as c:
         r = c.get("/replay_live_20990101.json")
         check("GET /replay_live_YYYYMMDD.json 200", r.status_code == 200 and r.json() == {"version": 1})
         check("回放檔不存在 → 404", c.get("/replay_live_20990102.json").status_code == 404)
+        check("協同對照檔不存在 → 404", c.get("/replay_fdcompare_a.json").status_code == 404)
+        (pb / "replay_fdcompare_a.json").write_text('{"kind":"fd_compare"}', encoding="utf-8")
+        (pb / "replay_fdcompare_b.json").write_text("{}", encoding="utf-8")
+        r = c.get("/replay_fdcompare_a.json")
+        check("GET /replay_fdcompare_a.json 200（協同對照，11/28）",
+              r.status_code == 200 and r.json() == {"kind": "fd_compare"})
         bad = ["/replay_live_2099.json", "/replay_live_20990101x.json", "/xreplay_live_20990101.json",
+               "/replay_fdcompare_b.json", "/replay_fdcompare_a1.json", "/replay_fdcompare.json",
+               "/replay_fdcompare_a%2F..%2Fserver.json", "/replay_fdcompare_areplay_live_20990101.json",
                "/server.json", "/foo.json", "/..%2Fserver.json", "/replay_live_20990101%2F..%2Fserver.json"]
         codes = {u: c.get(u).status_code for u in bad}
         check("不合規則的名稱一律 404", all(v == 404 for v in codes.values()), str(codes))
