@@ -1742,7 +1742,8 @@ function renderFdCompare(step) {
       level: row[c[lvKey]],
       conflict_with: row[c.conflict_with] == null ? null : ev.ids[row[c.conflict_with]],
       rule_target: null, highlight,
-      label: highlight ? (row[c.vid] === ev.a ? "①" : "②") : undefined,   // 兩台很近時車號會疊在一起
+      // 只標事件兩台車（①②）；其他注意／危險的車不標車號，避免排隊車的標籤疊在一起（滑鼠提示仍有）
+      label: highlight ? (row[c.vid] === ev.a ? "①" : "②") : "",
       title: `${id}｜${model.short}：${LIVE_LEVEL_NAME[row[c[lvKey]]]}（危險機率 ${p.toFixed(4)}）\n` +
              data.models.map(m => `${m.short} ${row[c["p_" + m.key]].toFixed(4)}`).join("｜") + "\n" +
              `速度 ${liveFixed(row[c.speed] * 3.6, 1, " km/h")}｜衝突對象 ` +
