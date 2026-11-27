@@ -220,7 +220,7 @@
         歷史資料
       </button>
       <button type="button" id="local-mode-btn" disabled>
-        本機監控（模擬）
+        交通監控
       </button>
       <button type="button" id="replay-mode-btn" disabled>
         歷史 UE 重播
@@ -231,27 +231,184 @@
   <section id="local-monitor-panel"
            class="card"
            style="display:none; margin:24px auto 0; max-width:1352px;">
-    <h2>本機監控｜模擬測試資料</h2>
-    <p class="note">
-      此區顯示本機 JSON 測試紀錄，
-      尚未連接 VM 真實即時資料。
+    <h2 id="monitor-source-title">雙路口交通監控</h2>
+    <p id="monitor-source-note" class="note">
+      等待載入監控資料。
     </p>
 
     <div class="grid" style="margin-bottom:0;">
       <div class="metric">
-        <small>路口 A｜最新測試車輛</small>
+        <small>路口 A｜最新車輛</small>
         <strong id="local-a-vehicle">等待資料</strong>
         <p id="local-a-status" class="note">尚未載入</p>
       </div>
 
       <div class="metric">
-        <small>路口 B｜最新測試車輛</small>
+        <small>路口 B｜最新車輛</small>
         <strong id="local-b-vehicle">等待資料</strong>
         <p id="local-b-status" class="note">尚未載入</p>
       </div>
     </div>
 
-    <p id="local-monitor-freshness" class="note"
+
+<div id="live-map-panel" style="margin-top:24px;">
+  <h2>雙路口交通監控</h2>
+
+  <div style="display:grid;
+              grid-template-columns:repeat(auto-fit,minmax(280px,1fr));
+              gap:16px;">
+
+    <div class="card">
+      <h3>路口 A | 號誌十字路口</h3>
+
+      <div id="live-map-a"
+           style="width:100%;min-width:0;">
+      </div>
+
+      <div style="display:grid;
+                  grid-template-columns:repeat(2,minmax(0,1fr));
+                  gap:8px;margin-top:12px;">
+
+        <div class="metric">
+          <small>車輛總數</small>
+          <strong id="live-a-count"
+                  style="color:#e2e8f0;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>尚未判定</small>
+          <strong id="live-a-unclassified"
+                  style="color:#94a3b8;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>安全</small>
+          <strong id="live-a-safe"
+                  style="color:#22c55e;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>注意</small>
+          <strong id="live-a-caution"
+                  style="color:#facc15;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>危險</small>
+          <strong id="live-a-danger"
+                  style="color:#ef4444;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>未知</small>
+          <strong id="live-a-unknown"
+                  style="color:#94a3b8;">
+            &mdash;
+          </strong>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>路口 B | 無號誌 T 字路口</h3>
+
+      <div id="live-map-b"
+           style="width:100%;min-width:0;">
+      </div>
+
+      <div style="display:grid;
+                  grid-template-columns:repeat(2,minmax(0,1fr));
+                  gap:8px;margin-top:12px;">
+
+        <div class="metric">
+          <small>車輛總數</small>
+          <strong id="live-b-count"
+                  style="color:#e2e8f0;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>尚未判定</small>
+          <strong id="live-b-unclassified"
+                  style="color:#94a3b8;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>安全</small>
+          <strong id="live-b-safe"
+                  style="color:#22c55e;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>注意</small>
+          <strong id="live-b-caution"
+                  style="color:#facc15;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>危險</small>
+          <strong id="live-b-danger"
+                  style="color:#ef4444;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>未知</small>
+          <strong id="live-b-unknown"
+                  style="color:#94a3b8;">
+            &mdash;
+          </strong>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;
+              gap:16px;margin-top:16px;">
+    <span style="color:#94a3b8;">
+      &#9679; 尚未判定
+    </span>
+    <span style="color:#22c55e;">
+      &#9679; 安全
+    </span>
+    <span style="color:#facc15;">
+      &#9679; 注意
+    </span>
+    <span style="color:#ef4444;">
+      &#9679; 危險
+    </span>
+  </div>
+
+  <p id="live-map-status"
+     class="note"
+     role="status"
+     aria-live="polite">
+    地圖狀態：等待初始化
+  </p>
+</div>
+
+<p id="local-monitor-freshness" class="note"
    role="status" aria-live="polite">
   資料狀態：尚未檢查
 </p>
@@ -442,7 +599,65 @@
   </div>
 </section>
 
-    <section class="card wide">
+    <section class="card wide" id="federation-control-panel">
+  <h2>B 路口｜協同訓練控制</h2>
+
+  <p class="note" id="federation-source">
+    等待初始化
+  </p>
+
+  <div class="metrics">
+    <div class="metric">
+      <small>目前模型</small>
+      <strong id="federation-model-name">
+        尚未確認
+      </strong>
+    </div>
+
+    <div class="metric">
+      <small>model_weights</small>
+      <strong id="federation-weights">&mdash;</strong>
+    </div>
+
+    <div class="metric">
+      <small>危險判定門檻</small>
+      <strong id="federation-threshold">&mdash;</strong>
+    </div>
+
+    <div class="metric">
+      <small>模型就緒狀態</small>
+      <strong id="federation-ready">&mdash;</strong>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
+    <button type="button" id="federation-round0" disabled>
+      單獨訓練 Round 0
+    </button>
+
+    <button type="button" id="federation-round5" disabled>
+      協同訓練 Round 5
+    </button>
+
+    <button type="button" id="federation-refresh" disabled>
+      重新查詢模型
+    </button>
+  </div>
+
+  <p id="federation-operation-status"
+     role="status"
+     aria-live="polite"
+     style="margin-top:14px;color:#94a3b8;">
+    等待查詢模型狀態
+  </p>
+
+  <p class="note">
+    正式展示測試結束後，
+    務必切回 Round 5。
+  </p>
+</section>
+
+<section class="card wide">
       <h2>聯邦蒸餾模型比較</h2>
       <div class="metrics">
         <div class="metric">
@@ -461,6 +676,7 @@
     </section>
   </main>
 
+<script src="./live_map.js"></script>
 <script>
 async function loadDashboardData() {
   try {
@@ -993,38 +1209,312 @@ async function loadHistoricalReplayData() {
   return data;
 }
 
+let liveMaps = null;
+let liveMapInitPromise = null;
+
+async function initializeLiveMaps() {
+  if (liveMaps) {
+    return liveMaps;
+  }
+
+  if (liveMapInitPromise) {
+    return liveMapInitPromise;
+  }
+
+  const status = document.getElementById("live-map-status");
+
+  liveMapInitPromise = (async () => {
+    const api = window.V2XLiveMap;
+
+    const containerA =
+      document.getElementById("live-map-a");
+
+    const containerB =
+      document.getElementById("live-map-b");
+
+    try {
+      if (!api ||
+          typeof api.loadGeometry !== "function" ||
+          typeof api.createRoadMap !== "function") {
+        throw new Error("Live map module unavailable");
+      }
+
+      if (!containerA || !containerB || !status) {
+        throw new Error("Live map elements missing");
+      }
+
+      status.textContent =
+        "\u5730\u5716\u72c0\u614b\uff1a\u6b63\u5728\u8f09\u5165\u8def\u7db2";
+
+      status.style.color = "#94a3b8";
+
+      const geometry = await api.loadGeometry();
+
+      const mapA = api.createRoadMap(
+        containerA, geometry.A
+      );
+
+      const mapB = api.createRoadMap(
+        containerB, geometry.B
+      );
+
+      liveMaps = {
+        A: mapA,
+        B: mapB
+      };
+
+      status.textContent =
+        "\u5730\u5716\u72c0\u614b\uff1a\u96d9\u8def\u53e3\u8def\u7db2\u5df2\u8f09\u5165\uff0c\u7b49\u5f85\u8eca\u8f1b\u8cc7\u6599";
+
+      status.style.color = "#4ade80";
+
+      return liveMaps;
+
+    } catch (error) {
+      liveMaps = null;
+
+      containerA?.replaceChildren();
+      containerB?.replaceChildren();
+
+      if (status) {
+        status.textContent =
+          "\u5730\u5716\u72c0\u614b\uff1a\u8def\u7db2\u8f09\u5165\u5931\u6557";
+
+        status.style.color = "#f87171";
+      }
+
+      console.error("Live map initialization failed:", error);
+
+      throw error;
+    }
+  })();
+
+  try {
+    return await liveMapInitPromise;
+  } finally {
+    liveMapInitPromise = null;
+  }
+}
+
+function renderLiveMapSnapshot(data) {
+  const api = window.V2XLiveMap;
+  const status = document.getElementById("live-map-status");
+
+  if (!liveMaps || !api ||
+      typeof api.renderSnapshot !== "function") {
+    return null;
+  }
+
+  const snapshot = normalizeLiveSnapshot(data);
+
+  const results = {};
+  let totalVehicles = 0;
+  let totalRendered = 0;
+  let totalConflicts = 0;
+  let totalSkipped = 0;
+
+  for (const node of ["A", "B"]) {
+    const prefix = node.toLowerCase();
+
+    const records =
+      snapshot.vehicles_by_intersection[node];
+
+    const result = api.renderSnapshot(
+      liveMaps[node], records
+    );
+
+    results[node] = result;
+
+    const count = snapshot.vehicle_counts[node];
+    const risks = snapshot.risk_counts[node];
+
+    const metrics = {
+      count: count,
+      unclassified: risks.unclassified,
+      safe: risks.safe,
+      caution: risks.caution,
+      danger: risks.danger,
+      unknown: risks.unknown
+    };
+
+    for (const [key, value] of Object.entries(metrics)) {
+      const element = document.getElementById(
+        `live-${prefix}-${key}`
+      );
+
+      if (element) {
+        element.textContent = String(value);
+      }
+    }
+
+    totalVehicles += count;
+    totalRendered += result.vehicles.rendered;
+    totalSkipped += result.vehicles.skipped;
+    totalConflicts += result.conflicts.rendered;
+  }
+
+  if (status) {
+    const source = snapshot.live
+      ? "MEC"
+      : "\u672c\u6a5f\u6a21\u64ec";
+
+    status.textContent =
+      `\u5730\u5716\u72c0\u614b\uff1a${source}` +
+      ` | \u8eca\u8f1b ${totalVehicles}` +
+      ` | \u5df2\u7e6a\u88fd ${totalRendered}` +
+      ` | \u885d\u7a81\u9023\u7dda ${totalConflicts}`;
+
+    if (totalSkipped > 0) {
+      status.textContent +=
+        ` | \u7121\u6cd5\u7e6a\u88fd ${totalSkipped}`;
+
+      status.style.color = "#facc15";
+    } else {
+      status.style.color = "#4ade80";
+    }
+  }
+
+  return {
+    intersections: results,
+    totalVehicles,
+    totalRendered,
+    totalConflicts,
+    totalSkipped
+  };
+}
+
+function normalizeLiveSnapshot(data) {
+  if (!data || typeof data !== "object" ||
+      Array.isArray(data)) {
+    throw new Error("Invalid snapshot object");
+  }
+
+  const isMock =
+    data.source === "local_simulation" &&
+    data.live === false;
+
+  const isMec =
+    data.source === "mec_inference" &&
+    data.live === true;
+
+  if (!isMock && !isMec) {
+    throw new Error("Invalid snapshot source");
+  }
+
+  if (!data.intersections ||
+      typeof data.intersections !== "object" ||
+      Array.isArray(data.intersections)) {
+    throw new Error("Invalid intersections");
+  }
+
+  const version = data.schema_version ?? 1;
+
+  if (version !== 1 && version !== 2) {
+    throw new Error("Unsupported schema version");
+  }
+
+  if (isMec && version !== 2) {
+    throw new Error("MEC requires schema version 2");
+  }
+
+  const vehicles = { A: [], B: [] };
+  const counts = { A: 0, B: 0 };
+  const risks = {};
+
+  for (const node of ["A", "B"]) {
+    const record = data.intersections[node];
+
+    if (record != null &&
+        (typeof record !== "object" ||
+         Array.isArray(record))) {
+      throw new Error("Invalid intersection record: " + node);
+    }
+
+    if (version === 2) {
+      const records =
+        data.vehicles_by_intersection?.[node];
+
+      if (!Array.isArray(records)) {
+        throw new Error("Invalid vehicle list: " + node);
+      }
+
+      vehicles[node] = records.filter(
+        record =>
+          record &&
+          typeof record === "object" &&
+          !Array.isArray(record) &&
+          typeof record.vehicle_id === "string" &&
+          record.vehicle_id.length > 0
+      );
+    } else if (record &&
+               typeof record.vehicle_id === "string" &&
+               record.vehicle_id.length > 0) {
+      vehicles[node] = [record];
+    }
+
+    counts[node] = vehicles[node].length;
+
+    risks[node] = {
+      unclassified: 0,
+      safe: 0,
+      caution: 0,
+      danger: 0,
+      unknown: 0
+    };
+
+    for (const vehicle of vehicles[node]) {
+      switch (vehicle.risk_pred) {
+        case -1:
+          risks[node].unclassified++;
+          break;
+        case 0:
+          risks[node].safe++;
+          break;
+        case 1:
+          risks[node].caution++;
+          break;
+        case 2:
+          risks[node].danger++;
+          break;
+        default:
+          risks[node].unknown++;
+      }
+    }
+  }
+
+  return {
+    ...data,
+    schema_version: version,
+    vehicles_by_intersection: vehicles,
+    vehicle_counts: counts,
+    risk_counts: risks
+  };
+}
+
 async function loadLocalMonitorData() {
   const response = await fetch("./live.json", {
     cache: "no-store"
   });
 
   if (!response.ok) {
-    throw new Error("Local monitor HTTP " + response.status);
+    throw new Error("Live monitor HTTP " + response.status);
   }
 
   const data = await response.json();
 
-  if (
-    data.source !== "local_simulation" ||
-    data.live !== false ||
-    !data.intersections ||
-    typeof data.intersections !== "object"
-  ) {
-    throw new Error("Invalid local monitor data");
-  }
-
-  return data;
+  return normalizeLiveSnapshot(data);
 }
 
 function renderLocalMonitorData(data) {
   const riskNames = {
+    "-1": "尚未判定",
     0: "安全",
     1: "注意",
     2: "危險"
   };
 
   const formatLatency = value =>
-    typeof value === "number" && Number.isFinite(value)
+    typeof value === "number" && Number.isFinite(value) && value >= 0
       ? value.toFixed(3) + " ms"
       : "未提供";
 
@@ -1039,6 +1529,10 @@ function renderLocalMonitorData(data) {
       document.getElementById(`local-${prefix}-status`);
 
     const riskStyles = {
+      "-1": {
+        color: "#94a3b8",
+        background: "rgba(148, 163, 184, 0.12)"
+      },
       0: {
         color: "#4ade80",
         background: "rgba(74, 222, 128, 0.10)"
@@ -1059,6 +1553,7 @@ function renderLocalMonitorData(data) {
 
     const riskValue = record?.risk_pred;
     const riskStyle = (
+      riskValue === -1 ||
       riskValue === 0 ||
       riskValue === 1 ||
       riskValue === 2
@@ -1069,6 +1564,7 @@ function renderLocalMonitorData(data) {
     const riskCard = vehicleElement.parentElement;
 
     const cardBackgrounds = {
+      "-1": "rgba(148, 163, 184, 0.08)",
       0: "rgba(74, 222, 128, 0.06)",
       1: "rgba(251, 191, 36, 0.08)",
       2: "rgba(248, 113, 113, 0.10)",
@@ -1076,6 +1572,7 @@ function renderLocalMonitorData(data) {
     };
 
     const cardBackground = (
+      riskValue === -1 ||
       riskValue === 0 ||
       riskValue === 1 ||
       riskValue === 2
@@ -1101,12 +1598,14 @@ function renderLocalMonitorData(data) {
       `4px solid ${riskStyle.color}`;
 
     if (!record) {
-      vehicleElement.textContent = "尚無測試紀錄";
+      vehicleElement.textContent = "尚無車輛紀錄";
       statusElement.textContent = "風險與延遲：未提供";
       continue;
     }
 
-    const risk = riskNames[record.risk_pred] ?? "未知";
+    const risk = Number.isInteger(record.risk_pred)
+      ? (riskNames[record.risk_pred] ?? "\u672a\u77e5")
+      : "\u672a\u77e5";
 
     vehicleElement.textContent =
       typeof record.vehicle_id === "string"
@@ -1131,7 +1630,10 @@ function renderLocalMonitorData(data) {
         "（非車輛事件時間）"
       : "快照建立時間：未提供";
 }
-function checkSnapshotFreshness(data, maxAgeSeconds = 10) {
+function checkSnapshotFreshness(
+  data,
+  maxAgeSeconds = data?.live === true ? 3 : 10
+) {
   const timestamp = Date.parse(data?.updated_at);
 
   if (!Number.isFinite(timestamp)) {
@@ -1166,77 +1668,267 @@ function checkSnapshotFreshness(data, maxAgeSeconds = 10) {
     reason: "快照建立時間在允許範圍內"
   };
 }
-function renderSnapshotFreshness(data) {
-  const element =
-    document.getElementById("local-monitor-freshness");
-
-  if (!element) return;
-
-  const result = checkSnapshotFreshness(data);
-
-  if (result.fresh) {
-    element.textContent =
-      "資料狀態：快照建立時間在 10 秒內（本機模擬，非 VM 即時資料）";
-    element.style.color = "#4ade80";
-  } else {
-    element.textContent =
-      "資料狀態：快照未通過新鮮度檢查｜" + result.reason;
-    element.style.color = "#f87171";
+function clearUnavailableMonitorData(reason) {
+  if (liveMaps) {
+    for (const node of ["A", "B"]) {
+      window.V2XLiveMap.renderSnapshot(
+        liveMaps[node], []
+      );
+    }
   }
-
-  const panel = document.getElementById("local-monitor-panel");
-  if (!panel) return;
-
-  let notice = document.getElementById("local-stale-warning");
-
-  if (!notice) {
-    notice = document.createElement("div");
-    notice.id = "local-stale-warning";
-    panel.prepend(notice);
-
-    Object.assign(notice.style, {
-      background: "rgba(251, 191, 36, 0.12)",
-      color: "#fbbf24",
-      border: "1px solid #fbbf24",
-      borderRadius: "10px",
-      padding: "12px 16px",
-      marginBottom: "16px",
-      fontWeight: "700"
-    });
-  }
-
-  notice.textContent =
-    "⚠ 本機模擬快照未通過新鮮度檢查：" +
-    result.reason +
-    "｜以下風險為測試紀錄，非即時道路狀況";
-
-  notice.style.display = result.fresh ? "none" : "block";
 
   for (const node of ["a", "b"]) {
+    for (const key of [
+      "count", "unclassified", "safe",
+      "caution", "danger", "unknown"
+    ]) {
+      const metric = document.getElementById(
+        `live-${node}-${key}`
+      );
+
+      if (metric) {
+        metric.textContent = "\u2014";
+      }
+    }
+
     const vehicle = document.getElementById(
       `local-${node}-vehicle`
     );
 
-    const card = vehicle?.parentElement;
-    if (!card) continue;
+    const status = document.getElementById(
+      `local-${node}-status`
+    );
 
-    card.style.opacity = result.fresh ? "1" : "0.65";
+    if (vehicle) {
+      vehicle.textContent = "\u2014";
+      vehicle.style.color = "#94a3b8";
 
-    if (!result.fresh) {
+      const card = vehicle.parentElement;
+
+      card.style.opacity = "0.65";
+      card.style.background = "rgb(16, 28, 48)";
+      card.style.border = "2px solid #94a3b8";
       card.style.boxShadow = "none";
-    } else {
-      const status = document.getElementById(
-        `local-${node}-status`
-      );
+    }
 
-      const color = status?.style.background ||
+    if (status) {
+      status.textContent = reason;
+      status.style.color = "#94a3b8";
+      status.style.background =
         "rgba(148, 163, 184, 0.12)";
-
-      card.style.boxShadow = `0 0 18px ${color}`;
+      status.style.borderLeft =
+        "4px solid #94a3b8";
     }
   }
 }
+
+function renderMonitorSource(data) {
+  const isMec = data?.live === true;
+
+  const title = document.getElementById(
+    "monitor-source-title"
+  );
+
+  const note = document.getElementById(
+    "monitor-source-note"
+  );
+
+  if (title) {
+    title.textContent = isMec
+      ? "\u96d9\u8def\u53e3\u4ea4\u901a\u76e3\u63a7\uff5cMEC \u63a8\u8ad6\u8cc7\u6599"
+      : "\u96d9\u8def\u53e3\u4ea4\u901a\u76e3\u63a7\uff5c\u672c\u6a5f\u6a21\u64ec";
+  }
+
+  if (note) {
+    note.textContent = isMec
+      ? "MEC \u63a8\u8ad6\u5feb\u7167\uff0c\u4f9d\u8cc7\u6599\u65b0\u9bae\u5ea6\u986f\u793a\u8eca\u8f1b\u72c0\u614b\u3002"
+      : "\u672c\u6a5f\u6a21\u64ec\u6e2c\u8a66\u8cc7\u6599\uff0c\u975e VM \u5373\u6642\u8cc7\u6599\u3002";
+  }
+}
+
+function renderSnapshotFreshness(data) {
+  const element = document.getElementById(
+    "local-monitor-freshness"
+  );
+
+  const panel = document.getElementById(
+    "local-monitor-panel"
+  );
+
+  const result = checkSnapshotFreshness(data);
+  const isMec = data?.live === true;
+
+  if (element) {
+    if (result.fresh) {
+      element.textContent = isMec
+        ? "\u8cc7\u6599\u72c0\u614b\uff1aMEC \u5feb\u7167\u6642\u9593\u6aa2\u67e5\u901a\u904e"
+        : "\u8cc7\u6599\u72c0\u614b\uff1a\u672c\u6a5f\u6a21\u64ec\u5feb\u7167\u6642\u9593\u6aa2\u67e5\u901a\u904e\uff08\u975e VM \u5373\u6642\u8cc7\u6599\uff09";
+
+      element.style.color = isMec
+        ? "#4ade80"
+        : "#60a5fa";
+
+    } else {
+      element.textContent =
+        "\u8cc7\u6599\u72c0\u614b\uff1a" + result.reason;
+
+      element.style.color = "#facc15";
+    }
+  }
+
+  if (panel) {
+    let notice = document.getElementById(
+      "local-stale-warning"
+    );
+
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.id = "local-stale-warning";
+      notice.setAttribute("role", "status");
+      panel.prepend(notice);
+
+      Object.assign(notice.style, {
+        background: "rgba(251, 191, 36, 0.12)",
+        color: "#fbbf24",
+        border: "1px solid #fbbf24",
+        borderRadius: "10px",
+        padding: "12px 16px",
+        marginBottom: "16px",
+        fontWeight: "700"
+      });
+    }
+
+    notice.textContent =
+      "\u26a0 " + result.reason +
+      "\uff0c\u76ee\u524d\u8eca\u8f1b\u72c0\u614b\u7121\u6cd5\u78ba\u8a8d";
+
+    notice.style.display =
+      result.fresh ? "none" : "block";
+  }
+
+  if (!result.fresh) {
+    clearUnavailableMonitorData(
+      "\u7b49\u5f85\u6709\u6548\u5feb\u7167"
+    );
+
+    const mapStatus = document.getElementById(
+      "live-map-status"
+    );
+
+    if (mapStatus) {
+      mapStatus.textContent =
+        "\u5730\u5716\u72c0\u614b\uff1a" + result.reason;
+
+      mapStatus.style.color = "#facc15";
+    }
+
+  } else {
+    for (const node of ["a", "b"]) {
+      const card = document.getElementById(
+        `local-${node}-vehicle`
+      )?.parentElement;
+
+      if (card) {
+        card.style.opacity = "1";
+      }
+    }
+  }
+
+  return result;
+}
 let currentLocalSnapshot = null;
+let dashboardModeEpoch = 0;
+let dashboardModeSwitchInProgress = false;
+let localMonitorReadFailed = false;
+
+function applyLiveMonitorSnapshot(data) {
+  currentLocalSnapshot = data;
+  localMonitorReadFailed = false;
+
+  renderMonitorSource(data);
+
+  const freshness = checkSnapshotFreshness(data);
+
+  let result = null;
+
+  if (freshness.fresh) {
+    renderLocalMonitorData(data);
+    result = renderLiveMapSnapshot(data);
+  } else {
+    renderLocalMonitorData({
+      ...data,
+      intersections: { A: null, B: null }
+    });
+  }
+
+  renderSnapshotFreshness(data);
+
+  const header = document.querySelector("header .status");
+
+  if (header) {
+    header.textContent = data.live
+      ? "\u8cc7\u6599\u4f86\u6e90\uff1aMEC \u63a8\u8ad6\u5feb\u7167"
+      : "\u8cc7\u6599\u4f86\u6e90\uff1a\u672c\u6a5f\u6a21\u64ec\u6e2c\u8a66\uff08\u975e VM \u5373\u6642\u8cc7\u6599\uff09";
+  }
+
+  return result;
+}
+
+function showLiveMonitorReadError() {
+  localMonitorReadFailed = true;
+
+  clearUnavailableMonitorData(
+    "\u8cc7\u6599\u8b80\u53d6\u5931\u6557"
+  );
+
+  const status = document.getElementById(
+    "live-map-status"
+  );
+
+  if (status) {
+    status.textContent =
+      "\u5730\u5716\u72c0\u614b\uff1a\u8cc7\u6599\u8b80\u53d6\u5931\u6557\uff0c\u7b49\u5f85\u91cd\u8a66";
+
+    status.style.color = "#f87171";
+  }
+
+  const freshness = document.getElementById(
+    "local-monitor-freshness"
+  );
+
+  if (freshness) {
+    freshness.textContent =
+      "\u8cc7\u6599\u72c0\u614b\uff1a\u8b80\u53d6\u5931\u6557\uff0c\u76ee\u524d\u72c0\u614b\u672a\u77e5";
+
+    freshness.style.color = "#f87171";
+  }
+
+  const notice = document.getElementById(
+    "local-stale-warning"
+  );
+
+  if (notice) {
+    notice.style.display = "none";
+  }
+
+  const header = document.querySelector(
+    "header .status"
+  );
+
+  if (header) {
+    header.textContent =
+      "\u8cc7\u6599\u4f86\u6e90\uff1a\u76e3\u63a7\u5feb\u7167\u8b80\u53d6\u5931\u6557";
+  }
+
+  const note = document.getElementById(
+    "monitor-source-note"
+  );
+
+  if (note) {
+    note.textContent =
+      "\u76ee\u524d\u8cc7\u6599\u7121\u6cd5\u78ba\u8a8d\uff0c\u7b49\u5f85\u91cd\u8a66\u3002";
+  }
+}
 
 function startFreshnessTimer() {
   if (window.dashboardFreshnessTimer) {
@@ -1250,6 +1942,8 @@ function startFreshnessTimer() {
 
     if (
       currentLocalSnapshot &&
+      !localMonitorReadFailed &&
+      !dashboardModeSwitchInProgress &&
       panel &&
       panel.style.display !== "none"
     ) {
@@ -1266,6 +1960,10 @@ async function pollLocalMonitorOnce() {
     return "skipped: previous request pending";
   }
 
+  if (dashboardModeSwitchInProgress) {
+    return "skipped: mode switching";
+  }
+
   const panel = document.getElementById(
     "local-monitor-panel"
   );
@@ -1274,20 +1972,47 @@ async function pollLocalMonitorOnce() {
     return "skipped: local mode inactive";
   }
 
+  const requestEpoch = dashboardModeEpoch;
+
+  const stillActive = () =>
+    requestEpoch === dashboardModeEpoch &&
+    !dashboardModeSwitchInProgress &&
+    panel.style.display !== "none";
+
   localMonitorPollInProgress = true;
 
   try {
+    if (!liveMaps) {
+      try {
+        await initializeLiveMaps();
+      } catch (error) {
+        console.warn("Map unavailable:", error);
+      }
+    }
+
+    if (!stillActive()) {
+      return "skipped: mode changed";
+    }
+
     const data = await loadLocalMonitorData();
 
-    // Only update the local simulation panel.
-    currentLocalSnapshot = data;
-    renderLocalMonitorData(data);
-    renderSnapshotFreshness(data);
+    if (!stillActive()) {
+      return "skipped: mode changed";
+    }
 
-    return "updated: local simulation snapshot";
+    applyLiveMonitorSnapshot(data);
+
+    return "updated: live monitor snapshot";
+
   } catch (error) {
-    console.error("本機模擬資料輪詢失敗：", error);
+    if (stillActive()) {
+      showLiveMonitorReadError();
+    }
+
+    console.error("Live monitor polling failed:", error);
+
     return "error: local snapshot unavailable";
+
   } finally {
     localMonitorPollInProgress = false;
   }
@@ -1307,7 +2032,7 @@ function startLocalMonitorPolling() {
         console.error("本機監控自動輪詢失敗：", error);
       });
     }
-  }, 2000);
+  }, 1000);
 }
 
 startLocalMonitorPolling();
@@ -1357,16 +2082,41 @@ async function setDashboardMode(mode) {
     throw new Error("Unknown dashboard mode: " + mode);
   }
 
+  if (dashboardModeSwitchInProgress) {
+    return "skipped: mode switching";
+  }
+
+  dashboardModeSwitchInProgress = true;
+  dashboardModeEpoch++;
+
+  const buttons = [
+    historyButton, localButton, replayButton
+  ];
+
+  buttons.forEach(button => {
+    button.disabled = true;
+  });
+
+  try {
   // Load data before switching the visible mode.
   if (mode === "history") {
     await loadDashboardData();
   }
 
   if (mode === "local") {
-    const data = await loadLocalMonitorData();
-    currentLocalSnapshot = data;
-    renderLocalMonitorData(data);
-    renderSnapshotFreshness(data);
+    try {
+      await initializeLiveMaps();
+    } catch (error) {
+      console.warn("Map unavailable:", error);
+    }
+
+    try {
+      const data = await loadLocalMonitorData();
+      applyLiveMonitorSnapshot(data);
+    } catch (error) {
+      showLiveMonitorReadError();
+      console.error("Initial snapshot failed:", error);
+    }
   }
 
   if (mode === "replay") {
@@ -1383,14 +2133,21 @@ async function setDashboardMode(mode) {
   localButton.classList.toggle("active", mode === "local");
   replayButton.classList.toggle("active", mode === "replay");
 
-  if (mode === "local") {
+  if (mode === "local" && localMonitorReadFailed) {
     status.textContent =
-      "資料來源：本機模擬測試（非 VM 即時資料）";
+      "\u8cc7\u6599\u4f86\u6e90\uff1a\u76e3\u63a7\u5feb\u7167\u8b80\u53d6\u5931\u6557";
   }
 
   if (mode === "replay") {
     status.textContent =
       "資料來源：歷史 UE 推論紀錄（非 VM 即時資料）";
+  }
+  } finally {
+    dashboardModeSwitchInProgress = false;
+
+    buttons.forEach(button => {
+      button.disabled = false;
+    });
   }
 }
 
@@ -1430,5 +2187,7 @@ historyModeButton.classList.add("active");
 loadDashboardData();
 </script>
 
+<script src="./federation_control.js"></script>
+<script src="./federation_ui.js"></script>
 </body>
 </html>
