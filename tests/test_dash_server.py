@@ -168,6 +168,14 @@ check("age 計算：7.25 秒前回報 → 7.25",
 D.AGG = agg
 
 
+print("\n[dash] 成果展示 /showcase.json（#22）")
+with TestClient(D.app) as c:
+    r = c.get("/showcase.json")
+    check("GET /showcase.json 200", r.status_code == 200 and "sections" in r.json(), str(r.status_code))
+    codes = {u: c.get(u).status_code for u in ("/showcase2.json", "/Showcase.json", "/make_showcase.json")}
+    check("其他名稱仍 404", all(v == 404 for v in codes.values()), str(codes))
+
+
 print("\n[dash] 接真正的 MEC App /recent")
 from mec_app import config                         # noqa: E402
 import mec_app.app as A                            # noqa: E402

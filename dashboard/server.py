@@ -7,6 +7,7 @@
                                                                     ├ GET /           面板（Ariel 的 index.html）
                                                                     ├ GET /api/live   彙整後的即時資料
                                                                     ├ POST /api/ue_report  UE 端到端延遲回報
+                                                                    ├ GET /showcase.json   「成果展示」模式的靜態檔
                                                                     ├ GET /data.json  「歷史資料」模式的靜態檔
                                                                     ├ GET /replay_live_YYYYMMDD.json  歷史回放檔
                                                                     └ GET /healthz
@@ -338,9 +339,10 @@ _PLAYBACK_NAME = re.compile(r"replay_live_\d{8}")
 @app.get("/{name}.json")
 async def static_json(name: str) -> FileResponse:
     """data.json：「歷史資料」模式的靜態檔（git 裡）。
+    showcase.json：「成果展示」模式的靜態檔（git 裡，dashboard/make_showcase.py 產生）。
     replay_live_YYYYMMDD.json：歷史回放模式的錄製資料，檔案不存在回 404。
     /live.json、/replay.json（Ariel 的舊模式）11/27 拿掉（待處理 #21、#6）。"""
-    if name == "data":
+    if name in ("data", "showcase"):
         return FileResponse(HERE / f"{name}.json", headers={"Cache-Control": "no-store"})
     if _PLAYBACK_NAME.fullmatch(name):
         path = HERE / f"{name}.json"

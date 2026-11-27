@@ -1,0 +1,229 @@
+{
+ "version": 1,
+ "generated_at": "2026-11-27T10:29:43+00:00",
+ "generated_by": "dashboard/make_showcase.py",
+ "sections": [
+  {
+   "id": "accuracy",
+   "title": "① 模型準確度",
+   "source": "來源：決賽交接文件第 7 章正式數字（handoff_pkg/00_先看這份_決賽交接與日程.md）",
+   "recall": {
+    "title": "危險事件召回（注意等級）：模型 vs 傳統 TTC 規則",
+    "unit": "%",
+    "series": {
+     "model": "本系統模型",
+     "rule": "傳統 TTC 規則"
+    },
+    "groups": [
+     {
+      "label": "號誌路口 A",
+      "events": 336,
+      "model": 97.9,
+      "rule": 80.7
+     },
+     {
+      "label": "無號誌路口 B",
+      "events": 1017,
+      "model": 94.9,
+      "rule": 30.8
+     }
+    ]
+   },
+   "cards": [
+    {
+     "label": "比規則提前預警（A，259 件）",
+     "value": "平均 2.0 秒",
+     "detail": "中位數 2.2 秒"
+    },
+    {
+     "label": "A 強烈警報精準度",
+     "value": "92.1%",
+     "detail": "號誌路口 A"
+    },
+    {
+     "label": "B 強烈警報召回／精準度",
+     "value": "83.8%／47.3%",
+     "detail": "無號誌路口 B"
+    },
+    {
+     "label": "聯邦蒸餾：新路口只有 5 分鐘資料",
+     "value": "55% → 66%",
+     "detail": "強烈警報召回，從零 55%（±14）→ 協同起點 66%（±3）"
+    },
+    {
+     "label": "協同開關（B）：強烈警報召回",
+     "value": "73.1% → 83.8%",
+     "detail": "單獨 → 協同"
+    },
+    {
+     "label": "每輪交換量 vs 整個模型",
+     "value": "24 KB vs 189 KB",
+     "detail": "只交換軟標籤，不交換原始車流"
+    }
+   ]
+  },
+  {
+   "id": "load",
+   "title": "② 車數增加，延遲仍然穩定",
+   "source": "來源：logs/load_test_20261127/load_test_procs3.jsonl（tools/load_test.py），11/27 經 5G 實測，路口 A 真實車流，每個車數 20 秒",
+   "note": "錯開送：每台車在 0.1 秒內各自時間點送，較接近真實。同一瞬間全送是最壞情況，排隊主要在測試端與 HTTP 路徑，MEC 處理一直維持 0.4–0.6 ms。測試工具本身比一般 sender 多約 1.5 ms。",
+   "x": {
+    "label": "同時在路口的車數",
+    "unit": "台",
+    "values": [
+     1,
+     5,
+     10,
+     20,
+     40,
+     60,
+     77
+    ]
+   },
+   "charts": [
+    {
+     "title": "錯開送（較接近真實）",
+     "y_label": "延遲",
+     "y_unit": "ms",
+     "y_max": 6,
+     "series": [
+      {
+       "key": "spread_p95",
+       "label": "端到端 p95",
+       "short": "端到端 p95",
+       "style": "spread-p95",
+       "values": [
+        3.49,
+        3.87,
+        3.52,
+        3.51,
+        3.81,
+        4.14,
+        4.57
+       ]
+      },
+      {
+       "key": "spread_p50",
+       "label": "端到端中位數",
+       "short": "端到端中位數",
+       "style": "spread",
+       "values": [
+        3.18,
+        3.16,
+        2.96,
+        2.84,
+        2.8,
+        2.98,
+        3.13
+       ]
+      },
+      {
+       "key": "mec_p50",
+       "label": "MEC 處理中位數",
+       "short": "MEC 處理中位數",
+       "style": "mec",
+       "values": [
+        0.537,
+        0.498,
+        0.471,
+        0.446,
+        0.453,
+        0.478,
+        0.512
+       ]
+      }
+     ]
+    },
+    {
+     "title": "對照：同一瞬間全送（最壞情況）",
+     "y_label": "延遲",
+     "y_unit": "ms",
+     "y_max": 100,
+     "series": [
+      {
+       "key": "burst_p95",
+       "label": "同一瞬間全送 端到端 p95",
+       "short": "全送 p95",
+       "style": "burst",
+       "values": [
+        3.66,
+        6.04,
+        9.52,
+        19.38,
+        37.21,
+        63.25,
+        88.23
+       ]
+      },
+      {
+       "key": "spread_p95",
+       "label": "錯開送 端到端 p95",
+       "short": "錯開送 p95",
+       "style": "spread-p95",
+       "values": [
+        3.49,
+        3.87,
+        3.52,
+        3.51,
+        3.81,
+        4.14,
+        4.57
+       ]
+      },
+      {
+       "key": "burst_mec_p50",
+       "label": "MEC 處理中位數",
+       "short": "MEC 處理中位數",
+       "style": "mec",
+       "values": [
+        0.58,
+        0.399,
+        0.399,
+        0.425,
+        0.46,
+        0.524,
+        0.583
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cloud",
+   "title": "③ MEC vs 公有雲",
+   "source": "來源：11/27 實測，VM2 經學校網路對 AWS 區域端點建立 TCP 連線，15 次中位數",
+   "note": "雲端端到端 = 5G 來回 0.7 ＋ 網際網路來回 ＋ 處理約 0.5 ms 估計；5G 核心網未接網際網路，雲端網路來回經學校網路量測。",
+   "rows": [
+    {
+     "place": "MEC（本系統）",
+     "rtt_ms": 0.7,
+     "e2e_ms": 1.7,
+     "e2e_estimated": false,
+     "e2e_text": "1.7 ms（實測）"
+    },
+    {
+     "place": "台北 AWS ap-east-2",
+     "rtt_ms": 5.4,
+     "e2e_ms": 6.6,
+     "e2e_estimated": true,
+     "e2e_text": "約 6.6 ms（估計）"
+    },
+    {
+     "place": "東京 AWS ap-northeast-1",
+     "rtt_ms": 39.3,
+     "e2e_ms": 40.5,
+     "e2e_estimated": true,
+     "e2e_text": "約 40.5 ms（估計）"
+    },
+    {
+     "place": "新加坡 AWS ap-southeast-1",
+     "rtt_ms": 84.2,
+     "e2e_ms": 85.0,
+     "e2e_estimated": true,
+     "e2e_text": "約 85 ms（估計）"
+    }
+   ]
+  }
+ ]
+}

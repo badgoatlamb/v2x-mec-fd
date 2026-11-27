@@ -272,6 +272,37 @@
       display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 6px;
       background: #78350f; color: #fde68a; font-size: 13px; vertical-align: 2px;
     }
+
+    /* 成果展示模式（#22，11/28）：靜態 showcase.json，SVG 自己畫 */
+    #showcase-panel h2 { margin-bottom: 6px; }
+    .sc-section { background: #101c30; border: 1px solid #30435d; border-radius: 12px; padding: 18px 20px; margin-top: 18px; }
+    .sc-section h3 { margin: 0 0 12px; font-size: 18px; }
+    .sc-section h4 { margin: 0 0 6px; font-size: 15px; color: #e0f2fe; }
+    .sc-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .sc-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; }
+    .sc-card { background: #152238; border: 1px solid #30435d; border-radius: 10px; padding: 12px 14px; }
+    .sc-card .lbl { font-size: 13px; color: #a9bdd5; }
+    .sc-card .val { font-size: 24px; font-weight: bold; color: #edf4ff; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+    .sc-card .det { font-size: 12px; color: #8ea3bd; }
+    .sc-chart svg { width: 100%; height: auto; display: block; }
+    .sc-chart svg text { font-family: Arial, "Microsoft JhengHei", sans-serif; }
+    .sc-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: #cfe0f5; margin: 0 0 6px; }
+    .sc-legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; vertical-align: 4px; margin-right: 6px; }
+    .sc-legend i.box { width: 12px; height: 12px; border: 0; border-radius: 3px; vertical-align: -1px; }
+    .sc-source { font-size: 12px; color: #7b8ca3; margin: 8px 0 0; }
+    .sc-note { font-size: 13px; color: #a9bdd5; margin: 10px 0 0; line-height: 1.6; }
+    .sc-section details { margin-top: 8px; font-size: 13px; color: #a9bdd5; }
+    .sc-section details summary { cursor: pointer; }
+    .sc-table { border-collapse: collapse; margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .sc-table th, .sc-table td { padding: 4px 10px; border-bottom: 1px solid #30435d; text-align: right; color: #cfe0f5; }
+    .sc-table th:first-child, .sc-table td:first-child { text-align: left; }
+    #sc-tip {
+      position: fixed; pointer-events: none; z-index: 10; display: none;
+      background: #0b1220; border: 1px solid #38bdf8; border-radius: 8px; padding: 8px 10px;
+      font-size: 13px; color: #edf4ff; line-height: 1.5; white-space: nowrap;
+    }
+    #sc-tip .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+    @media (max-width: 900px) { .sc-row { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -288,6 +319,9 @@
       </button>
       <button type="button" id="playback-mode-btn" disabled>
         歷史回放
+      </button>
+      <button type="button" id="showcase-mode-btn" disabled>
+        成果展示
       </button>
     </div>
   </header>
@@ -345,6 +379,15 @@
     <h3 id="live-alerts-title" style="margin:0 0 10px; font-size:16px;">最近警示（即時）</h3>
     <div id="live-alerts" class="live-alerts"><p class="note" style="padding:0 12px;">等待資料</p></div>
   </section>
+  <!-- 成果展示模式（#22，11/28）：靜態 showcase.json（dashboard/make_showcase.py），不需即時連線 -->
+  <section id="showcase-panel"
+           class="card"
+           style="display:none; margin:24px auto 0; max-width:1352px;">
+    <h2>成果展示｜模型準確度、車數與延遲、MEC vs 公有雲</h2>
+    <p class="note" style="margin:0;">靜態資料（showcase.json），不需要即時連線。滑鼠移到圖上可看每個點的數值。</p>
+    <div id="showcase-body"><p class="note">載入中…</p></div>
+  </section>
+  <div id="sc-tip" role="tooltip"></div>
   <main>
     <section class="grid">
       <div class="card">
@@ -1451,6 +1494,313 @@ function showPlaybackError(error) {
   status.style.color = "#f87171";
 }
 
+// ===== 成果展示模式：畫 showcase.json（#22，11/28）=====
+// 資料由 dashboard/make_showcase.py 產生（數字來源寫在該檔與每張圖下方）。不用外部圖表函式庫。
+// 配色（深色底）：藍 = 錯開送／本系統、橘 = 同一瞬間全送、青 = MEC 處理／網路來回、灰 = 傳統規則
+const SC = {
+  blue: "#338ced", orange: "#e76624", aqua: "#00a888", gray: "#8796ab",
+  grid: "#263a55", axis: "#4a5f7d", text: "#cfe0f5", muted: "#8ea3bd", surface: "#101c30"
+};
+const SC_STYLE = {
+  "spread":     { color: SC.blue,   dash: null },
+  "spread-p95": { color: SC.blue,   dash: "6 4" },
+  "burst":      { color: SC.orange, dash: null },
+  "mec":        { color: SC.aqua,   dash: null }
+};
+let showcaseData = null;
+
+function scEl(tag, attrs = {}, parent = null, text = null) {
+  const svgTags = ["svg", "g", "line", "path", "rect", "circle", "text", "defs", "pattern", "title"];
+  const el = svgTags.includes(tag)
+    ? document.createElementNS(LIVE_SVG_NS, tag)
+    : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v !== null && v !== undefined) el.setAttribute(k, v);
+  }
+  if (text !== null) el.textContent = text;
+  if (parent) parent.appendChild(el);
+  return el;
+}
+
+function scFmt(v, unit = "") {
+  return (Math.abs(v) < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(2) : v.toFixed(1)) + unit;
+}
+
+// 浮動提示：rows = [[顏色, 文字], …]
+function scTipShow(event, title, rows) {
+  const tip = document.getElementById("sc-tip");
+  tip.replaceChildren();
+  scEl("div", { style: "font-weight:bold;margin-bottom:2px" }, tip, title);
+  for (const [color, text] of rows) {
+    const d = scEl("div", {}, tip);
+    if (color) scEl("span", { class: "sw", style: color.startsWith("url") ? "" : `background:${color}` }, d);
+    d.appendChild(document.createTextNode(text));
+  }
+  tip.style.display = "block";
+  const x = Math.min(event.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+  tip.style.left = x + "px";
+  tip.style.top = (event.clientY + 14) + "px";
+}
+function scTipHide() { document.getElementById("sc-tip").style.display = "none"; }
+function scHover(target, title, rows) {
+  target.style.cursor = "default";
+  target.addEventListener("mousemove", e => scTipShow(e, title, rows));
+  target.addEventListener("mouseleave", scTipHide);
+}
+
+function scLegend(parent, items) {
+  const box = scEl("div", { class: "sc-legend" }, parent);
+  for (const it of items) {
+    const span = scEl("span", {}, box);
+    const style = it.box
+      ? (it.hatch
+          ? `background: repeating-linear-gradient(135deg, ${it.color} 0 2px, transparent 2px 5px); outline: 1px solid ${it.color}; outline-offset: -1px;`
+          : `background:${it.color}`)
+      : `border-top-color:${it.color};` + (it.dash ? "border-top-style:dashed;" : "");
+    scEl("i", { class: it.box ? "box" : null, style }, span);
+    span.appendChild(document.createTextNode(it.label));
+  }
+}
+
+function scTable(parent, head, rows, summary = "看數字表") {
+  const det = scEl("details", {}, parent);
+  scEl("summary", {}, det, summary);
+  const t = scEl("table", { class: "sc-table" }, det);
+  const hr = t.insertRow();
+  for (const h of head) scEl("th", {}, hr, h);
+  for (const r of rows) {
+    const tr = t.insertRow();
+    for (const c of r) scEl("td", {}, tr, String(c));
+  }
+}
+
+// 上方兩角圓、底部貼齊基準線的長條（垂直）
+function scBarPath(x, y, w, h, r = 4) {
+  r = Math.min(r, w / 2, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+// 右邊兩角圓、左邊貼齊基準線的長條（水平）
+function scHBarPath(x, y, w, h, r = 4) {
+  r = Math.min(r, h / 2, w);
+  return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+}
+
+// ① 召回：並排長條（模型 vs 規則），y 0–100%
+function scRecallChart(parent, recall) {
+  const wrap = scEl("div", { class: "sc-chart" }, parent);
+  scEl("h4", {}, wrap, recall.title);
+  scLegend(wrap, [
+    { label: recall.series.model, color: SC.blue, box: true },
+    { label: recall.series.rule, color: SC.gray, box: true }
+  ]);
+  const W = 600, H = 300, m = { l: 52, r: 16, t: 24, b: 52 };
+  const svg = scEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": recall.title }, wrap);
+  const ph = H - m.t - m.b, pw = W - m.l - m.r;
+  const y = v => m.t + ph * (1 - v / 100);
+  for (let v = 0; v <= 100; v += 20) {
+    scEl("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v ? SC.grid : SC.axis, "stroke-width": 1 }, svg);
+    scEl("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end", "font-size": 12, fill: SC.muted }, svg, v + "%");
+  }
+  scEl("text", { x: 14, y: m.t + ph / 2, "text-anchor": "middle", "font-size": 12, fill: SC.muted,
+    transform: `rotate(-90 14 ${m.t + ph / 2})` }, svg, "召回（%）");
+  const gw = pw / recall.groups.length, bw = 70, gap = 2;
+  recall.groups.forEach((g, i) => {
+    const cx = m.l + gw * (i + 0.5);
+    [["model", SC.blue, -1], ["rule", SC.gray, 0]].forEach(([key, color, k]) => {
+      const x = cx + k * (bw + gap) + (k === 0 ? gap / 2 : -gap / 2);
+      const v = g[key];
+      const bar = scEl("path", { d: scBarPath(x, y(v), bw, y(0) - y(v)), fill: color }, svg);
+      scEl("text", { x: x + bw / 2, y: y(v) - 7, "text-anchor": "middle", "font-size": 15,
+        "font-weight": "bold", fill: SC.text }, svg, v.toFixed(1) + "%");
+      scHover(bar, `${g.label}（${g.events.toLocaleString()} 件）`, [
+        [SC.blue, `${recall.series.model}：${g.model.toFixed(1)}%`],
+        [SC.gray, `${recall.series.rule}：${g.rule.toFixed(1)}%`]
+      ]);
+    });
+    scEl("text", { x: cx, y: H - m.b + 22, "text-anchor": "middle", "font-size": 14, fill: SC.text }, svg, g.label);
+    scEl("text", { x: cx, y: H - m.b + 40, "text-anchor": "middle", "font-size": 12, fill: SC.muted },
+      svg, `注意等級危險事件 ${g.events.toLocaleString()} 件`);
+  });
+}
+
+// ② 折線：x = 車數（線性），每張圖一個 y 軸
+function scLineChart(parent, xinfo, chart) {
+  const wrap = scEl("div", { class: "sc-chart" }, parent);
+  scEl("h4", {}, wrap, chart.title);
+  scLegend(wrap, chart.series.map(s => ({ label: s.label, color: SC_STYLE[s.style].color, dash: SC_STYLE[s.style].dash })));
+  const W = 600, H = 330, m = { l: 52, r: 132, t: 16, b: 48 };
+  const svg = scEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chart.title }, wrap);
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const xs = xinfo.values, xMax = 80;
+  const x = v => m.l + pw * v / xMax;
+  const y = v => m.t + ph * (1 - v / chart.y_max);
+  const step = chart.y_max <= 10 ? 1 : 20;
+  for (let v = 0; v <= chart.y_max + 1e-9; v += step) {
+    scEl("line", { x1: m.l, x2: m.l + pw, y1: y(v), y2: y(v), stroke: v ? SC.grid : SC.axis, "stroke-width": 1 }, svg);
+    scEl("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end", "font-size": 12, fill: SC.muted }, svg, String(v));
+  }
+  for (const v of xs) {
+    scEl("line", { x1: x(v), x2: x(v), y1: y(0), y2: y(0) + 4, stroke: SC.axis }, svg);
+    scEl("text", { x: x(v), y: y(0) + 18, "text-anchor": "middle", "font-size": 12, fill: SC.muted }, svg, String(v));
+  }
+  scEl("text", { x: m.l + pw / 2, y: H - 6, "text-anchor": "middle", "font-size": 12, fill: SC.muted },
+    svg, `${xinfo.label}（${xinfo.unit}）`);
+  scEl("text", { x: 14, y: m.t + ph / 2, "text-anchor": "middle", "font-size": 12, fill: SC.muted,
+    transform: `rotate(-90 14 ${m.t + ph / 2})` }, svg, `${chart.y_label}（${chart.y_unit}）`);
+
+  const cross = scEl("line", { y1: m.t, y2: y(0), stroke: SC.axis, "stroke-width": 1, visibility: "hidden" }, svg);
+  for (const s of chart.series) {
+    const st = SC_STYLE[s.style];
+    const d = s.values.map((v, i) => `${i ? "L" : "M"}${x(xs[i]).toFixed(1)},${y(v).toFixed(1)}`).join("");
+    scEl("path", { d, fill: "none", stroke: st.color, "stroke-width": 2, "stroke-dasharray": st.dash,
+      "stroke-linejoin": "round" }, svg);
+    s.values.forEach((v, i) => scEl("circle", { cx: x(xs[i]), cy: y(v), r: 4, fill: st.color,
+      stroke: SC.surface, "stroke-width": 2 }, svg));
+  }
+  // 線尾直接標名稱與最後一點的值（文字用文字色，前面一小段線代表系列）；太近就往下推
+  const ends = chart.series.map(s => ({ s, y: y(s.values[s.values.length - 1]) })).sort((a, b) => a.y - b.y);
+  const gapY = 30, maxY = y(0) - 8;
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + gapY);
+  if (ends.length && ends[ends.length - 1].y > maxY) {          // 推到 x 軸下面了 → 從底部往上排
+    ends[ends.length - 1].y = maxY;
+    for (let i = ends.length - 2; i >= 0; i--) ends[i].y = Math.min(ends[i].y, ends[i + 1].y - gapY);
+  }
+  const lx = x(xs[xs.length - 1]) + 10;
+  for (const e of ends) {
+    const st = SC_STYLE[e.s.style], last = e.s.values[e.s.values.length - 1];
+    scEl("line", { x1: lx, x2: lx + 12, y1: e.y, y2: e.y, stroke: st.color, "stroke-width": 2, "stroke-dasharray": st.dash ? "3 2" : null }, svg);
+    scEl("text", { x: lx + 16, y: e.y - 2, "font-size": 12, fill: SC.text }, svg, e.s.short || e.s.label);
+    scEl("text", { x: lx + 16, y: e.y + 12, "font-size": 12, fill: SC.text, "font-weight": "bold" }, svg,
+      `${xs[xs.length - 1]} 台：${scFmt(last, " ms")}`);
+  }
+  // 每個車數一條感應區：十字線＋提示列出所有系列
+  xs.forEach((xv, i) => {
+    const left = i ? (x(xs[i - 1]) + x(xv)) / 2 : m.l;
+    const right = i < xs.length - 1 ? (x(xv) + x(xs[i + 1])) / 2 : m.l + pw;
+    const hit = scEl("rect", { x: left, y: m.t, width: right - left, height: ph, fill: "transparent" }, svg);
+    const rows = chart.series.map(s => [SC_STYLE[s.style].color, `${s.label}：${scFmt(s.values[i], " ms")}`]);
+    hit.addEventListener("mousemove", ev => {
+      cross.setAttribute("x1", x(xv)); cross.setAttribute("x2", x(xv));
+      cross.setAttribute("visibility", "visible");
+      scTipShow(ev, `${xv} 台車同時在路口`, rows);
+    });
+    hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); scTipHide(); });
+  });
+}
+
+// ③ 橫條：每個地點兩條（網路來回實測、端到端；估計值用斜線）
+function scCloudChart(parent, sec) {
+  const wrap = scEl("div", { class: "sc-chart" }, parent);
+  scEl("h4", {}, wrap, "把推論放在哪裡：網路來回與端到端延遲");
+  scLegend(wrap, [
+    { label: "網路來回（實測）", color: SC.aqua, box: true },
+    { label: "端到端（實測）", color: SC.blue, box: true },
+    { label: "端到端（估計）", color: SC.blue, box: true, hatch: true }
+  ]);
+  const W = 1300, rowH = 62, m = { l: 210, r: 190, t: 10, b: 40 };
+  const H = m.t + rowH * sec.rows.length + m.b;
+  const svg = scEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "MEC 與公有雲延遲比較" }, wrap);
+  const defs = scEl("defs", {}, svg);
+  const pat = scEl("pattern", { id: "sc-hatch", width: 7, height: 7, patternUnits: "userSpaceOnUse",
+    patternTransform: "rotate(45)" }, defs);
+  scEl("rect", { width: 7, height: 7, fill: "rgba(51,140,237,0.18)" }, pat);
+  scEl("line", { x1: 0, y1: 0, x2: 0, y2: 7, stroke: SC.blue, "stroke-width": 3 }, pat);
+  const pw = W - m.l - m.r, xMax = 90;
+  const x = v => m.l + pw * v / xMax;
+  const yb = m.t + rowH * sec.rows.length;
+  for (let v = 0; v <= xMax; v += 10) {
+    scEl("line", { x1: x(v), x2: x(v), y1: m.t, y2: yb, stroke: v ? SC.grid : SC.axis }, svg);
+    scEl("text", { x: x(v), y: yb + 18, "text-anchor": "middle", "font-size": 12, fill: SC.muted }, svg, String(v));
+  }
+  scEl("text", { x: m.l + pw / 2, y: H - 4, "text-anchor": "middle", "font-size": 12, fill: SC.muted }, svg, "延遲（ms）");
+  sec.rows.forEach((r, i) => {
+    const y0 = m.t + rowH * i + 10, bh = 19;
+    scEl("text", { x: m.l - 12, y: y0 + bh + 6, "text-anchor": "end", "font-size": 15, fill: SC.text,
+      "font-weight": i === 0 ? "bold" : null }, svg, r.place);
+    const b1 = scEl("path", { d: scHBarPath(x(0), y0, Math.max(x(r.rtt_ms) - x(0), 2), bh), fill: SC.aqua }, svg);
+    scEl("text", { x: x(r.rtt_ms) + 8, y: y0 + 14, "font-size": 13, fill: SC.text }, svg, `網路來回 ${r.rtt_ms} ms`);
+    const b2 = scEl("path", { d: scHBarPath(x(0), y0 + bh + 2, Math.max(x(r.e2e_ms) - x(0), 2), bh),
+      fill: r.e2e_estimated ? "url(#sc-hatch)" : SC.blue,
+      stroke: r.e2e_estimated ? SC.blue : null, "stroke-width": r.e2e_estimated ? 1 : null }, svg);
+    scEl("text", { x: x(r.e2e_ms) + 8, y: y0 + bh + 17, "font-size": 13, fill: SC.text, "font-weight": "bold" },
+      svg, `端到端 ${r.e2e_text}`);
+    const rows = [[SC.aqua, `網路來回（實測）：${r.rtt_ms} ms`],
+                  [SC.blue, `端到端：${r.e2e_text}`]];
+    scHover(b1, r.place, rows);
+    scHover(b2, r.place, rows);
+  });
+}
+
+function renderShowcase(data) {
+  const body = document.getElementById("showcase-body");
+  body.replaceChildren();
+  const sec = id => data.sections.find(s => s.id === id);
+
+  const acc = sec("accuracy");
+  if (acc) {
+    const box = scEl("div", { class: "sc-section" }, body);
+    scEl("h3", {}, box, acc.title);
+    const row = scEl("div", { class: "sc-row" }, box);
+    scRecallChart(row, acc.recall);
+    const cards = scEl("div", { class: "sc-cards" }, row);
+    for (const c of acc.cards) {
+      const card = scEl("div", { class: "sc-card" }, cards);
+      scEl("div", { class: "lbl" }, card, c.label);
+      scEl("div", { class: "val" }, card, c.value);
+      scEl("div", { class: "det" }, card, c.detail);
+    }
+    scEl("p", { class: "sc-source" }, box, acc.source);
+  }
+
+  const load = sec("load");
+  if (load) {
+    const box = scEl("div", { class: "sc-section" }, body);
+    scEl("h3", {}, box, load.title);
+    const row = scEl("div", { class: "sc-row" }, box);
+    for (const ch of load.charts) scLineChart(row, load.x, ch);
+    scEl("p", { class: "sc-note" }, box,
+      "兩張圖的 y 軸範圍不同（左 0–6 ms、右 0–100 ms），左圖的藍色虛線在右圖也有，方便對照。");
+    scEl("p", { class: "sc-note" }, box, load.note);
+    const keys = [];
+    for (const ch of load.charts) for (const s of ch.series)
+      if (!keys.some(k => k.key === s.key)) keys.push(s);
+    scTable(box, ["車數（台）", ...keys.map(s => s.label + "（ms）")],
+      load.x.values.map((v, i) => [v, ...keys.map(s => s.values[i])]));
+    scEl("p", { class: "sc-source" }, box, load.source);
+  }
+
+  const cloud = sec("cloud");
+  if (cloud) {
+    const box = scEl("div", { class: "sc-section" }, body);
+    scEl("h3", {}, box, cloud.title);
+    scCloudChart(box, cloud);
+    scEl("p", { class: "sc-note" }, box, cloud.note);
+    scTable(box, ["放在哪", "網路來回（實測）", "端到端"],
+      cloud.rows.map(r => [r.place, r.rtt_ms + " ms", r.e2e_text]));
+    scEl("p", { class: "sc-source" }, box, cloud.source);
+  }
+}
+
+async function initializeShowcase() {
+  if (showcaseData) return;                      // 靜態資料，載一次就好
+  const body = document.getElementById("showcase-body");
+  try {
+    const response = await fetch("./showcase.json", { cache: "no-cache" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    renderShowcase(data);
+    showcaseData = data;
+  } catch (error) {
+    console.error("成果展示載入失敗：", error);
+    const p = document.createElement("p");
+    p.className = "note";
+    p.style.color = "#f87171";
+    p.textContent = "無法載入成果展示資料（./showcase.json）：" + error.message;
+    body.replaceChildren(p);
+  }
+}
+
 // 即時／回放共用 live-panel，切換時換標題與說明
 const LIVE_PANEL_TEXT = {
   live: {
@@ -1485,19 +1835,22 @@ function setLivePanelText(mode) {
 }
 
 async function setDashboardMode(mode) {
-  // 三種模式：歷史資料（data.json）、即時（MEC）、歷史回放。
+  // 四種模式：歷史資料（data.json）、即時（MEC）、歷史回放、成果展示（showcase.json，11/28）。
   // 「本機監控（模擬）」「歷史 UE 重播」兩個舊模式 11/27 拿掉（待處理 #21、#6）
   const livePanel = document.getElementById("live-panel");
   const historyButton = document.getElementById("history-mode-btn");
   const liveButton = document.getElementById("live-mode-btn");
   const playbackButton = document.getElementById("playback-mode-btn");
+  const showcaseButton = document.getElementById("showcase-mode-btn");
+  const showcasePanel = document.getElementById("showcase-panel");
   const historyMain = document.querySelector("body > main");
   const status = document.querySelector("header .status");
 
-  if (!livePanel || !historyButton || !liveButton || !playbackButton || !historyMain || !status) {
+  if (!livePanel || !historyButton || !liveButton || !playbackButton || !showcaseButton ||
+      !showcasePanel || !historyMain || !status) {
     throw new Error("Dashboard mode elements missing");
   }
-  if (!["history", "live", "playback"].includes(mode)) {
+  if (!["history", "live", "playback", "showcase"].includes(mode)) {
     throw new Error("Unknown dashboard mode: " + mode);
   }
 
@@ -1528,12 +1881,22 @@ async function setDashboardMode(mode) {
     }
   }
 
+  if (mode !== "showcase") scTipHide();
+  if (mode === "showcase") {
+    historyMain.style.display = "none";          // 先切畫面，載入中的訊息才看得到
+    livePanel.style.display = "none";
+    showcasePanel.style.display = "block";
+    await initializeShowcase();
+  }
+
   historyMain.style.display = mode === "history" ? "" : "none";
   livePanel.style.display = mode === "live" || mode === "playback" ? "block" : "none";
+  showcasePanel.style.display = mode === "showcase" ? "block" : "none";
 
   historyButton.classList.toggle("active", mode === "history");
   liveButton.classList.toggle("active", mode === "live");
   playbackButton.classList.toggle("active", mode === "playback");
+  showcaseButton.classList.toggle("active", mode === "showcase");
 
   if (mode === "live") {
     status.textContent =
@@ -1542,6 +1905,10 @@ async function setDashboardMode(mode) {
 
   if (mode === "playback") {
     status.textContent = playbackSourceText();
+  }
+
+  if (mode === "showcase") {
+    status.textContent = "資料來源：成果展示（靜態資料 showcase.json，不需即時連線）";
   }
 }
 
@@ -1554,9 +1921,19 @@ const liveModeButton =
 const playbackModeButton =
   document.getElementById("playback-mode-btn");
 
+const showcaseModeButton =
+  document.getElementById("showcase-mode-btn");
+
 historyModeButton.disabled = false;
 liveModeButton.disabled = false;
 playbackModeButton.disabled = false;
+showcaseModeButton.disabled = false;
+
+showcaseModeButton.addEventListener("click", () => {
+  setDashboardMode("showcase").catch(error => {
+    console.error("切換成果展示失敗：", error);
+  });
+});
 
 playbackModeButton.addEventListener("click", () => {
   setDashboardMode("playback").catch(error => {
