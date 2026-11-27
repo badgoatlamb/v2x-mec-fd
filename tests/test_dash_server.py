@@ -1,7 +1,7 @@
 """匯聚服務 dashboard/server.py 的測試（面板架構_討論紀錄.md U4）。
 
 不開背景輪詢（DASH_POLL_S=0），直接把 /recent 的回應餵給 Aggregator.ingest()，
-再用 TestClient 打 /api/live、/live.json、/、/healthz。
+再用 TestClient 打 /api/live、/、/healthz。
 最後一段把真正的 MEC App（TestClient）產生的 /recent 接進來，確認兩邊格式對得上。
 """
 from __future__ import annotations
@@ -79,13 +79,6 @@ check("/api/live：危險的車排前面", live["vehicles"][0]["level"] >= live[
 live = agg.live(now=now + 3.0 + D.VEHICLE_TTL_S + 0.1)
 check(f"{D.VEHICLE_TTL_S:.0f} 秒沒更新的車從畫面移除", live["vehicles"] == [], str(live["vehicles"]))
 
-al = agg.ariel_live()
-check("/live.json 格式與 Ariel 相同（source/live/intersections）",
-      al["source"] == "local_simulation" and al["live"] is False and set(al["intersections"]) == {"A", "B"})
-check("/live.json：A 有最新車號與 t3、t_total_ms 為 null（MEC 量不到）",
-      al["intersections"]["A"]["vehicle_id"] == "v9" and al["intersections"]["A"]["t_total_ms"] is None
-      and al["intersections"]["A"]["t3_inference_ms"] == 0.3)
-check("/live.json：B 沒資料 → null", al["intersections"]["B"] is None)
 
 print("\n[dash] HTTP 端點")
 D.AGG = agg
@@ -94,9 +87,9 @@ with TestClient(D.app) as c:
     check("GET / 回面板 HTML", r.status_code == 200 and "<html" in r.text.lower())
     check("塞了補結尾斜線的程式（Kong strip_path）", "location.replace" in r.text)
     check("GET /api/live 200", c.get("/api/live").status_code == 200)
-    check("GET /live.json 200 且是 Ariel 格式", c.get("/live.json").json()["source"] == "local_simulation")
-    check("GET /data.json、/replay.json 照舊提供", c.get("/data.json").status_code == 200
-          and c.get("/replay.json").status_code == 200)
+    check("GET /data.json 照舊提供", c.get("/data.json").status_code == 200)
+    check("舊模式已拿掉：/live.json、/replay.json 404（#21）",
+          c.get("/live.json").status_code == 404 and c.get("/replay.json").status_code == 404)
     check("其他 .json 不給（404）", c.get("/secret.json").status_code == 404)
     check("GET /healthz", c.get("/healthz").json()["status"] == "ok")
 

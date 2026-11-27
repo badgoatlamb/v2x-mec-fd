@@ -281,12 +281,6 @@
       <button type="button" id="history-mode-btn" disabled>
         歷史資料
       </button>
-      <button type="button" id="local-mode-btn" disabled>
-        本機監控（模擬）
-      </button>
-      <button type="button" id="replay-mode-btn" disabled>
-        歷史 UE 重播
-      </button>
       <button type="button" id="live-mode-btn" disabled>
         即時（MEC）
       </button>
@@ -296,81 +290,6 @@
     </div>
   </header>
 
-  <section id="local-monitor-panel"
-           class="card"
-           style="display:none; margin:24px auto 0; max-width:1352px;">
-    <h2>本機監控｜模擬測試資料</h2>
-    <p class="note">
-      此區顯示本機 JSON 測試紀錄，
-      尚未連接 VM 真實即時資料。
-    </p>
-
-    <div class="grid" style="margin-bottom:0;">
-      <div class="metric">
-        <small>路口 A｜最新測試車輛</small>
-        <strong id="local-a-vehicle">等待資料</strong>
-        <p id="local-a-status" class="note">尚未載入</p>
-      </div>
-
-      <div class="metric">
-        <small>路口 B｜最新測試車輛</small>
-        <strong id="local-b-vehicle">等待資料</strong>
-        <p id="local-b-status" class="note">尚未載入</p>
-      </div>
-    </div>
-
-    <p id="local-monitor-freshness" class="note"
-   role="status" aria-live="polite">
-  資料狀態：尚未檢查
-</p>
-<p id="local-monitor-updated" class="note">
-      快照時間：尚未載入
-    </p>
-  </section>
-  <section id="replay-panel"
-           class="card"
-           style="display:none; margin:24px auto 0; max-width:1352px;">
-    <h2>歷史 UE 紀錄重播</h2>
-    <p class="note">
-      此區顯示歷史 UE 推論紀錄，
-      非 VM 即時資料，
-      也不代表 SUMO 真實模擬時間。
-    </p>
-
-    <div class="grid" style="margin-bottom:0;">
-      <div class="metric">
-        <small>路口 B｜歷史車輛</small>
-        <strong id="replay-vehicle">等待重播</strong>
-        <p id="replay-risk" class="note">
-          風險狀態：尚未載入
-        </p>
-      </div>
-
-      <div class="metric">
-        <small>端到端延遲</small>
-        <strong id="replay-latency">-- ms</strong>
-        <p id="replay-step" class="note">
-          重播進度：0 / 5
-        </p>
-      </div>
-    </div>
-
-    <div id="replay-controls" style="margin-top:16px;">
-      <button type="button" id="replay-play-btn" disabled>
-        播放
-      </button>
-      <button type="button" id="replay-pause-btn" disabled>
-        暫停
-      </button>
-    </div>
-
-    <p id="replay-status"
-       class="note"
-       role="status"
-       aria-live="polite">
-      歷史重播尚未啟動
-    </p>
-  </section>
   <section id="live-panel"
            class="card"
            style="display:none; margin:24px auto 0; max-width:1352px;">
@@ -892,584 +811,6 @@ const values = [
       "歷史資料載入失敗，請檢查 data.json 與 HTTP 伺服器";
   }
 }
-
-// Historical UE replay state (not VM live data).
-let historicalReplayRecords = [];
-let historicalReplayIndex = 0;
-let historicalReplayTimer = null;
-let historicalReplayPlaying = false;
-
-function stopHistoricalReplayTimer() {
-  if (historicalReplayTimer !== null) {
-    clearInterval(historicalReplayTimer);
-    historicalReplayTimer = null;
-  }
-
-  historicalReplayPlaying = false;
-}
-
-function renderHistoricalReplayRecord(record, index, total) {
-  const panel = document.getElementById("replay-panel");
-  const vehicle = document.getElementById("replay-vehicle");
-  const risk = document.getElementById("replay-risk");
-  const latency = document.getElementById("replay-latency");
-  const step = document.getElementById("replay-step");
-  const status = document.getElementById("replay-status");
-
-  if (!panel || !vehicle || !risk || !latency || !step || !status) {
-    throw new Error("Historical replay panel elements missing");
-  }
-
-  const riskLabels = {
-    0: "SAFE",
-    1: "CAUTION",
-    2: "DANGER"
-  };
-
-  const riskColors = {
-    0: "#16a34a",
-    1: "#ca8a04",
-    2: "#dc2626"
-  };
-
-  vehicle.textContent = record.vehicle_id;
-  risk.textContent =
-    "Risk " + record.risk_pred +
-    " (" + riskLabels[record.risk_pred] + ")";
-  risk.style.color = riskColors[record.risk_pred];
-
-  latency.textContent = record.t_total_ms + " ms";
-  step.textContent =
-    "Replay step: " + (index + 1) + " / " + total;
-
-  status.textContent =
-    "Historical UE record - not VM live data";
-}
-
-function advanceHistoricalReplay() {
-  if (historicalReplayRecords.length === 0) {
-    throw new Error("Historical replay has not been initialized");
-  }
-
-  if (historicalReplayIndex >= historicalReplayRecords.length - 1) {
-    stopHistoricalReplayTimer();
-    return false;
-  }
-
-  historicalReplayIndex += 1;
-
-  renderHistoricalReplayRecord(
-    historicalReplayRecords[historicalReplayIndex],
-    historicalReplayIndex,
-    historicalReplayRecords.length
-  );
-
-  if (historicalReplayIndex >= historicalReplayRecords.length - 1) {
-    stopHistoricalReplayTimer();
-  }
-
-  return true;
-}
-
-function startHistoricalReplay() {
-  if (historicalReplayRecords.length === 0) {
-    throw new Error("Historical replay has not been initialized");
-  }
-
-  if (historicalReplayPlaying) {
-    return false;
-  }
-
-  if (historicalReplayIndex >= historicalReplayRecords.length - 1) {
-    historicalReplayIndex = 0;
-
-    renderHistoricalReplayRecord(
-      historicalReplayRecords[0],
-      0,
-      historicalReplayRecords.length
-    );
-  }
-
-  stopHistoricalReplayTimer();
-  historicalReplayPlaying = true;
-
-  const playButton = document.getElementById("replay-play-btn");
-  const pauseButton = document.getElementById("replay-pause-btn");
-
-  if (!playButton || !pauseButton) {
-    stopHistoricalReplayTimer();
-    throw new Error("Replay control buttons missing");
-  }
-
-  playButton.disabled = true;
-  pauseButton.disabled = false;
-
-  historicalReplayTimer = setInterval(() => {
-    const advanced = advanceHistoricalReplay();
-
-    if (!advanced || !historicalReplayPlaying) {
-      stopHistoricalReplayTimer();
-      playButton.disabled = false;
-      pauseButton.disabled = true;
-    }
-  }, 1000);
-
-  return true;
-}
-
-function pauseHistoricalReplay() {
-  if (!historicalReplayPlaying) {
-    return false;
-  }
-
-  stopHistoricalReplayTimer();
-
-  const playButton = document.getElementById("replay-play-btn");
-  const pauseButton = document.getElementById("replay-pause-btn");
-
-  if (!playButton || !pauseButton) {
-    throw new Error("Replay control buttons missing");
-  }
-
-  playButton.disabled = false;
-  pauseButton.disabled = true;
-
-  return true;
-}
-
-async function initializeHistoricalReplay() {
-  const data = await loadHistoricalReplayData();
-
-  stopHistoricalReplayTimer();
-
-  historicalReplayRecords = data.records;
-  historicalReplayIndex = 0;
-
-  renderHistoricalReplayRecord(
-    historicalReplayRecords[0],
-    historicalReplayIndex,
-    historicalReplayRecords.length
-  );
-
-  const playButton = document.getElementById("replay-play-btn");
-  const pauseButton = document.getElementById("replay-pause-btn");
-
-  if (!playButton || !pauseButton) {
-    throw new Error("Replay control buttons missing");
-  }
-
-  playButton.disabled = false;
-  pauseButton.disabled = true;
-
-  return {
-    source: data.source,
-    live: data.live,
-    total: historicalReplayRecords.length,
-    index: historicalReplayIndex,
-    playing: historicalReplayPlaying
-  };
-}
-
-async function previewHistoricalReplayFirstRecord() {
-  const data = await loadHistoricalReplayData();
-
-  const panel = document.getElementById("replay-panel");
-
-  if (!panel) {
-    throw new Error("Replay panel missing");
-  }
-
-  renderHistoricalReplayRecord(
-    data.records[0],
-    0,
-    data.records.length
-  );
-
-  panel.style.display = "block";
-
-  return {
-    source: data.source,
-    live: data.live,
-    vehicle: data.records[0].vehicle_id,
-    risk: data.records[0].risk_pred,
-    total: data.records.length
-  };
-}
-
-async function loadHistoricalReplayData() {
-  const response = await fetch("./replay.json", {
-    cache: "no-store"
-  });
-
-  if (!response.ok) {
-    throw new Error("Historical replay HTTP " + response.status);
-  }
-
-  const data = await response.json();
-
-  if (
-    data.source !== "historical_ue_log" ||
-    data.live !== false ||
-    !Array.isArray(data.records) ||
-    data.records.length === 0
-  ) {
-    throw new Error("Invalid historical replay data");
-  }
-
-  for (const record of data.records) {
-    if (
-      record.intersection !== "B" ||
-      typeof record.vehicle_id !== "string" ||
-      ![0, 1, 2].includes(record.risk_pred) ||
-      typeof record.t_total_ms !== "number"
-    ) {
-      throw new Error("Invalid historical replay record");
-    }
-  }
-
-  return data;
-}
-
-async function loadLocalMonitorData() {
-  const response = await fetch("./live.json", {
-    cache: "no-store"
-  });
-
-  if (!response.ok) {
-    throw new Error("Local monitor HTTP " + response.status);
-  }
-
-  const data = await response.json();
-
-  if (
-    data.source !== "local_simulation" ||
-    data.live !== false ||
-    !data.intersections ||
-    typeof data.intersections !== "object"
-  ) {
-    throw new Error("Invalid local monitor data");
-  }
-
-  return data;
-}
-
-function renderLocalMonitorData(data) {
-  const riskNames = {
-    0: "安全",
-    1: "注意",
-    2: "危險"
-  };
-
-  const formatLatency = value =>
-    typeof value === "number" && Number.isFinite(value)
-      ? value.toFixed(3) + " ms"
-      : "未提供";
-
-  for (const node of ["A", "B"]) {
-    const record = data.intersections[node];
-    const prefix = node.toLowerCase();
-
-    const vehicleElement =
-      document.getElementById(`local-${prefix}-vehicle`);
-
-    const statusElement =
-      document.getElementById(`local-${prefix}-status`);
-
-    const riskStyles = {
-      0: {
-        color: "#4ade80",
-        background: "rgba(74, 222, 128, 0.10)"
-      },
-      1: {
-        color: "#fbbf24",
-        background: "rgba(251, 191, 36, 0.12)"
-      },
-      2: {
-        color: "#f87171",
-        background: "rgba(248, 113, 113, 0.12)"
-      },
-      unknown: {
-        color: "#cbd5e1",
-        background: "rgba(148, 163, 184, 0.12)"
-      }
-    };
-
-    const riskValue = record?.risk_pred;
-    const riskStyle = (
-      riskValue === 0 ||
-      riskValue === 1 ||
-      riskValue === 2
-    )
-      ? riskStyles[riskValue]
-      : riskStyles.unknown;
-
-    const riskCard = vehicleElement.parentElement;
-
-    const cardBackgrounds = {
-      0: "rgba(74, 222, 128, 0.06)",
-      1: "rgba(251, 191, 36, 0.08)",
-      2: "rgba(248, 113, 113, 0.10)",
-      unknown: "rgb(16, 28, 48)"
-    };
-
-    const cardBackground = (
-      riskValue === 0 ||
-      riskValue === 1 ||
-      riskValue === 2
-    )
-      ? cardBackgrounds[riskValue]
-      : cardBackgrounds.unknown;
-
-    riskCard.style.background = cardBackground;
-    riskCard.style.border =
-      `2px solid ${riskStyle.color}`;
-    riskCard.style.borderRadius = "12px";
-    riskCard.style.boxShadow =
-      `0 0 18px ${riskStyle.background}`;
-    riskCard.style.transition =
-      "background 0.3s, border-color 0.3s, box-shadow 0.3s";
-
-    vehicleElement.style.color = riskStyle.color;
-    statusElement.style.color = riskStyle.color;
-    statusElement.style.background = riskStyle.background;
-    statusElement.style.padding = "10px 12px";
-    statusElement.style.borderRadius = "8px";
-    statusElement.style.borderLeft =
-      `4px solid ${riskStyle.color}`;
-
-    if (!record) {
-      vehicleElement.textContent = "尚無測試紀錄";
-      statusElement.textContent = "風險與延遲：未提供";
-      continue;
-    }
-
-    const risk = riskNames[record.risk_pred] ?? "未知";
-
-    vehicleElement.textContent =
-      typeof record.vehicle_id === "string"
-        ? record.vehicle_id
-        : "車輛 ID 未提供";
-
-    statusElement.textContent =
-      `風險：${risk}｜` +
-      `端到端：${formatLatency(record.t_total_ms)}｜` +
-      `推論：${formatLatency(record.t3_inference_ms)}`;
-  }
-
-  const updatedElement =
-    document.getElementById("local-monitor-updated");
-
-  const timestamp = Date.parse(data.updated_at);
-
-  updatedElement.textContent =
-    Number.isFinite(timestamp)
-      ? "快照建立時間：" +
-        new Date(timestamp).toLocaleString("zh-TW") +
-        "（非車輛事件時間）"
-      : "快照建立時間：未提供";
-}
-function checkSnapshotFreshness(data, maxAgeSeconds = 10) {
-  const timestamp = Date.parse(data?.updated_at);
-
-  if (!Number.isFinite(timestamp)) {
-    return {
-      fresh: false,
-      ageSeconds: null,
-      reason: "快照時間無效或未提供"
-    };
-  }
-
-  const ageSeconds = (Date.now() - timestamp) / 1000;
-
-  if (ageSeconds < -5) {
-    return {
-      fresh: false,
-      ageSeconds,
-      reason: "快照時間晚於目前時間"
-    };
-  }
-
-  if (ageSeconds > maxAgeSeconds) {
-    return {
-      fresh: false,
-      ageSeconds,
-      reason: "快照已過期"
-    };
-  }
-
-  return {
-    fresh: true,
-    ageSeconds,
-    reason: "快照建立時間在允許範圍內"
-  };
-}
-function renderSnapshotFreshness(data) {
-  const element =
-    document.getElementById("local-monitor-freshness");
-
-  if (!element) return;
-
-  const result = checkSnapshotFreshness(data);
-
-  if (result.fresh) {
-    element.textContent =
-      "資料狀態：快照建立時間在 10 秒內（本機模擬，非 VM 即時資料）";
-    element.style.color = "#4ade80";
-  } else {
-    element.textContent =
-      "資料狀態：快照未通過新鮮度檢查｜" + result.reason;
-    element.style.color = "#f87171";
-  }
-
-  const panel = document.getElementById("local-monitor-panel");
-  if (!panel) return;
-
-  let notice = document.getElementById("local-stale-warning");
-
-  if (!notice) {
-    notice = document.createElement("div");
-    notice.id = "local-stale-warning";
-    panel.prepend(notice);
-
-    Object.assign(notice.style, {
-      background: "rgba(251, 191, 36, 0.12)",
-      color: "#fbbf24",
-      border: "1px solid #fbbf24",
-      borderRadius: "10px",
-      padding: "12px 16px",
-      marginBottom: "16px",
-      fontWeight: "700"
-    });
-  }
-
-  notice.textContent =
-    "⚠ 本機模擬快照未通過新鮮度檢查：" +
-    result.reason +
-    "｜以下風險為測試紀錄，非即時道路狀況";
-
-  notice.style.display = result.fresh ? "none" : "block";
-
-  for (const node of ["a", "b"]) {
-    const vehicle = document.getElementById(
-      `local-${node}-vehicle`
-    );
-
-    const card = vehicle?.parentElement;
-    if (!card) continue;
-
-    card.style.opacity = result.fresh ? "1" : "0.65";
-
-    if (!result.fresh) {
-      card.style.boxShadow = "none";
-    } else {
-      const status = document.getElementById(
-        `local-${node}-status`
-      );
-
-      const color = status?.style.background ||
-        "rgba(148, 163, 184, 0.12)";
-
-      card.style.boxShadow = `0 0 18px ${color}`;
-    }
-  }
-}
-let currentLocalSnapshot = null;
-
-function startFreshnessTimer() {
-  if (window.dashboardFreshnessTimer) {
-    clearInterval(window.dashboardFreshnessTimer);
-  }
-
-  window.dashboardFreshnessTimer = setInterval(() => {
-    const panel = document.getElementById(
-      "local-monitor-panel"
-    );
-
-    if (
-      currentLocalSnapshot &&
-      panel &&
-      panel.style.display !== "none"
-    ) {
-      renderSnapshotFreshness(currentLocalSnapshot);
-    }
-  }, 1000);
-}
-
-startFreshnessTimer();
-let localMonitorPollInProgress = false;
-
-async function pollLocalMonitorOnce() {
-  if (localMonitorPollInProgress) {
-    return "skipped: previous request pending";
-  }
-
-  const panel = document.getElementById(
-    "local-monitor-panel"
-  );
-
-  if (!panel || panel.style.display === "none") {
-    return "skipped: local mode inactive";
-  }
-
-  localMonitorPollInProgress = true;
-
-  try {
-    const data = await loadLocalMonitorData();
-
-    // Only update the local simulation panel.
-    currentLocalSnapshot = data;
-    renderLocalMonitorData(data);
-    renderSnapshotFreshness(data);
-
-    return "updated: local simulation snapshot";
-  } catch (error) {
-    console.error("本機模擬資料輪詢失敗：", error);
-    return "error: local snapshot unavailable";
-  } finally {
-    localMonitorPollInProgress = false;
-  }
-}
-function startLocalMonitorPolling() {
-  if (window.dashboardLocalPollTimer) {
-    clearInterval(window.dashboardLocalPollTimer);
-  }
-
-  window.dashboardLocalPollTimer = setInterval(() => {
-    const panel = document.getElementById(
-      "local-monitor-panel"
-    );
-
-    if (panel && panel.style.display !== "none") {
-      pollLocalMonitorOnce().catch(error => {
-        console.error("本機監控自動輪詢失敗：", error);
-      });
-    }
-  }, 2000);
-}
-
-startLocalMonitorPolling();
-const replayPlayButton = document.getElementById("replay-play-btn");
-const replayPauseButton = document.getElementById("replay-pause-btn");
-
-if (!replayPlayButton || !replayPauseButton) {
-  throw new Error("Replay control buttons missing");
-}
-
-replayPlayButton.addEventListener("click", () => {
-  try {
-    startHistoricalReplay();
-  } catch (error) {
-    console.error("Historical replay start failed:", error);
-  }
-});
-
-replayPauseButton.addEventListener("click", () => {
-  try {
-    pauseHistoricalReplay();
-  } catch (error) {
-    console.error("Historical replay pause failed:", error);
-  }
-});
 
 // ===== 即時（MEC）模式：讀匯聚服務 /api/live，畫路口俯視圖（U5，11/25）=====
 const LIVE_POLL_MS = 500;      // 跟匯聚服務輪詢 MEC 的間隔相同
@@ -2127,28 +1468,19 @@ function setLivePanelText(mode) {
 }
 
 async function setDashboardMode(mode) {
-  const localPanel = document.getElementById("local-monitor-panel");
-  const replayPanel = document.getElementById("replay-panel");
+  // 三種模式：歷史資料（data.json）、即時（MEC）、歷史回放。
+  // 「本機監控（模擬）」「歷史 UE 重播」兩個舊模式 11/27 拿掉（待處理 #21、#6）
   const livePanel = document.getElementById("live-panel");
-
   const historyButton = document.getElementById("history-mode-btn");
-  const localButton = document.getElementById("local-mode-btn");
-  const replayButton = document.getElementById("replay-mode-btn");
   const liveButton = document.getElementById("live-mode-btn");
   const playbackButton = document.getElementById("playback-mode-btn");
-
   const historyMain = document.querySelector("body > main");
   const status = document.querySelector("header .status");
 
-  if (
-    !localPanel || !replayPanel || !livePanel ||
-    !historyButton || !localButton || !replayButton || !liveButton || !playbackButton ||
-    !historyMain || !status
-  ) {
+  if (!livePanel || !historyButton || !liveButton || !playbackButton || !historyMain || !status) {
     throw new Error("Dashboard mode elements missing");
   }
-
-  if (!["history", "local", "replay", "live", "playback"].includes(mode)) {
+  if (!["history", "live", "playback"].includes(mode)) {
     throw new Error("Unknown dashboard mode: " + mode);
   }
 
@@ -2159,22 +1491,8 @@ async function setDashboardMode(mode) {
     setLivePanelText(mode);
   }
 
-  // Load data before switching the visible mode.
   if (mode === "history") {
     await loadDashboardData();
-  }
-
-  if (mode === "local") {
-    const data = await loadLocalMonitorData();
-    currentLocalSnapshot = data;
-    renderLocalMonitorData(data);
-    renderSnapshotFreshness(data);
-  }
-
-  if (mode === "replay") {
-    await initializeHistoricalReplay();
-  } else {
-    stopHistoricalReplayTimer();
   }
 
   if (mode === "live") {
@@ -2194,13 +1512,9 @@ async function setDashboardMode(mode) {
   }
 
   historyMain.style.display = mode === "history" ? "" : "none";
-  localPanel.style.display = mode === "local" ? "block" : "none";
-  replayPanel.style.display = mode === "replay" ? "block" : "none";
   livePanel.style.display = mode === "live" || mode === "playback" ? "block" : "none";
 
   historyButton.classList.toggle("active", mode === "history");
-  localButton.classList.toggle("active", mode === "local");
-  replayButton.classList.toggle("active", mode === "replay");
   liveButton.classList.toggle("active", mode === "live");
   playbackButton.classList.toggle("active", mode === "playback");
 
@@ -2212,26 +1526,10 @@ async function setDashboardMode(mode) {
   if (mode === "playback") {
     status.textContent = playbackSourceText();
   }
-
-  if (mode === "local") {
-    status.textContent =
-      "資料來源：本機模擬測試（非 VM 即時資料）";
-  }
-
-  if (mode === "replay") {
-    status.textContent =
-      "資料來源：歷史 UE 推論紀錄（非 VM 即時資料）";
-  }
 }
 
 const historyModeButton =
   document.getElementById("history-mode-btn");
-
-const localModeButton =
-  document.getElementById("local-mode-btn");
-
-const replayModeButton =
-  document.getElementById("replay-mode-btn");
 
 const liveModeButton =
   document.getElementById("live-mode-btn");
@@ -2240,8 +1538,6 @@ const playbackModeButton =
   document.getElementById("playback-mode-btn");
 
 historyModeButton.disabled = false;
-localModeButton.disabled = false;
-replayModeButton.disabled = false;
 liveModeButton.disabled = false;
 playbackModeButton.disabled = false;
 
@@ -2259,18 +1555,6 @@ liveModeButton.addEventListener("click", () => {
 
 historyModeButton.addEventListener("click", () => {
   setDashboardMode("history");
-});
-
-localModeButton.addEventListener("click", () => {
-  setDashboardMode("local").catch(error => {
-    console.error("切換本機監控失敗：", error);
-  });
-});
-
-replayModeButton.addEventListener("click", () => {
-  setDashboardMode("replay").catch(error => {
-    console.error("Historical replay mode failed:", error);
-  });
 });
 
 historyModeButton.classList.add("active");

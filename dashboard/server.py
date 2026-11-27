@@ -6,7 +6,7 @@
     MEC App B  GET /recent?since=…  ┴─ 經 Kong，每 0.5 秒輪詢 ─→ 本服務（172.16.6.10:5010）
                                                                     ├ GET /           面板（Ariel 的 index.html）
                                                                     ├ GET /api/live   彙整後的即時資料
-                                                                    ├ GET /live.json  與 Ariel live.json 相同格式
+                                                                    ├ GET /data.json  「歷史資料」模式的靜態檔
                                                                     ├ GET /replay_live_YYYYMMDD.json  歷史回放檔
                                                                     └ GET /healthz
     瀏覽器 → Kong /mec/dash/… →（strip_path）→ 本服務收到 /…
@@ -191,30 +191,6 @@ class Aggregator:
             "note": "median_mec_ms 為 MEC 處理時間 T2+T3，不是端到端延遲",
         }
 
-    def ariel_live(self) -> dict[str, Any]:
-        """GET /live.json：與 Ariel 面板（finals-dashboard 分支）讀的 live.json 同格式。
-
-        他的前端檢查 source=="local_simulation" 且 live===false 才接受，
-        為了「面板不改就能顯示」先照填；真正來源寫在 real_source。
-        t_total_ms（端到端）MEC 量不到（U1），填 null，他的面板會顯示「未提供」。
-        """
-        inter = {}
-        for n, st in self.nodes.items():
-            r = st.latest
-            inter[n] = None if r is None else {
-                "vehicle_id": r.get("vehicle_id"),
-                "risk_pred": r.get("risk_pred"),
-                "t_total_ms": None,
-                "t3_inference_ms": r.get("t3_infer_ms"),
-            }
-        return {
-            "source": "local_simulation",
-            "live": False,
-            "real_source": "mec_recent",
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "intersections": inter,
-        }
-
 
 def _median(d: deque) -> float | None:
     return round(statistics.median(d), 3) if d else None
@@ -254,7 +230,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="V2X 匯聚服務（面板）", version="1.0", lifespan=lifespan)
 
 # Kong 是 strip_path：瀏覽器打 /mec/dash（沒有結尾斜線）時本服務一樣收到 "/"，
-# 但前端用相對路徑 ./live.json 會變成 /mec/live.json 而失敗。
+# 但前端用相對路徑 ./data.json 會變成 /mec/data.json 而失敗。
 # 所以送網頁時在 <head> 塞一行：網址不是以 / 或 .html 結尾就補上斜線。不改 Ariel 的原檔。
 _SLASH_FIX = ("<script>if(!/\\/$|\\.html$/.test(location.pathname))"
               "location.replace(location.pathname+'/'+location.search+location.hash);</script>")
@@ -273,20 +249,16 @@ async def api_live() -> dict[str, Any]:
     return AGG.live()
 
 
-@app.get("/live.json")
-async def live_json() -> dict[str, Any]:
-    return AGG.ariel_live()
-
-
 # 歷史回放檔（dashboard/make_replay.py 產生，不進 git）：完整比對，防止路徑穿越
 _PLAYBACK_NAME = re.compile(r"replay_live_\d{8}")
 
 
 @app.get("/{name}.json")
 async def static_json(name: str) -> FileResponse:
-    """data.json、replay.json：先照舊提供 git 裡的靜態檔（Ariel 的歷史資料與重播）。
-    replay_live_YYYYMMDD.json：歷史回放模式的錄製資料，檔案不存在回 404。"""
-    if name in ("data", "replay"):
+    """data.json：「歷史資料」模式的靜態檔（git 裡）。
+    replay_live_YYYYMMDD.json：歷史回放模式的錄製資料，檔案不存在回 404。
+    /live.json、/replay.json（Ariel 的舊模式）11/27 拿掉（待處理 #21、#6）。"""
+    if name == "data":
         return FileResponse(HERE / f"{name}.json", headers={"Cache-Control": "no-store"})
     if _PLAYBACK_NAME.fullmatch(name):
         path = HERE / f"{name}.json"
