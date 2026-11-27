@@ -48,7 +48,7 @@ events.build_replay 一模一樣的迴圈再跑一次（同樣呼叫 F.compute �
 - 等級：各模型用自己的門檻（models/{a,b}/thresholds.json），p >= 危險 → 2、p >= 注意 → 1、否則 0；
   等級用未四捨五入的機率算，所以畫面顏色與 events.py 完全一致（顯示的機率四捨五入到 4 位）
 - 只存視野外擴 10 m 內的車；view = [x0, y0, size]（SUMO 座標、y 往北）是面板這件的視野：
-  框住兩台事件車整段（事件前 6 秒到後 1.5 秒）軌跡＋15 m 邊界、至少 120 m 見方。
+  框住兩台事件車整段（事件前 6 秒到後 1.5 秒）軌跡＋15 m 邊界、至少 90 m 見方。
   （第 4 件的後車在事件前 3 秒還在路口中心 100 m 外，用面板原本 ±100 m 的畫面會看不到）
 - summary：事件兩台車在「事件前 3 秒到後 0.5 秒」（events.py 的抓到判準）內的最高機率（無條件捨去到
   4 位，避免四捨五入後看起來達到門檻）、是否有任一台 >= 危險門檻、第一次 >= 危險門檻的時間與比事件早幾秒。
@@ -76,7 +76,7 @@ from training.lead_time import AFTER_TOL_S  # noqa: E402
 
 SITE, SPLIT = "a", "test"
 PRE_S, POST_S = 6.0, 1.5
-VIEW_MIN, VIEW_MARGIN = 120.0, 15.0   # 每件事件的視野：框住兩台事件車整段軌跡＋邊界，至少 120 m
+VIEW_MIN, VIEW_MARGIN = 90.0, 15.0    # 每件事件的視野：框住兩台事件車整段軌跡＋邊界，至少 90 m
 VIEW_PAD = 10.0                       # 存視野外 10 m 內的車（車身跨邊界時才畫得完整）
 OUT = ROOT / "dashboard" / "replay_fdcompare_a.json"
 FD_EVENTS = ROOT.parent / "logs" / "fd_events_20261127.json"   # 筆電 Claude 11/27 的分析結果

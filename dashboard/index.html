@@ -253,6 +253,52 @@
     @keyframes live-pulse { 50% { opacity: 0.25; } }
     @media (prefers-reduced-motion: reduce) { .live-halo { animation: none; } }
 
+    /* 歷史回放「協同對照」（11/28）：A 路口 5 件、三個模型切換；要錄影，字大、對比高 */
+    #fd-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 0 0 16px; }
+    #fd-models { display: flex; flex-wrap: wrap; gap: 12px; }
+    #fd-models button {
+      font-size: 21px; font-weight: bold; padding: 14px 22px; min-width: 210px;
+      background: #172a45; color: #cfe0f5; border: 3px solid #3b5170; border-radius: 12px; cursor: pointer;
+    }
+    #fd-models button small { display: block; font-size: 13px; font-weight: normal; color: #93a9c4; margin-top: 4px; }
+    #fd-models button:hover { border-color: #7dd3fc; }
+    #fd-models button.active {
+      background: #f8fafc; color: #0b1220; border-color: #38bdf8; box-shadow: 0 0 0 4px #38bdf8;
+    }
+    #fd-models button.active small { color: #334155; }
+    #fd-events { display: flex; align-items: center; gap: 10px; }
+    #fd-events button {
+      font-size: 17px; padding: 10px 14px; background: #172a45; color: #edf4ff;
+      border: 1px solid #3b5170; border-radius: 10px; cursor: pointer;
+    }
+    #fd-events button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #fd-event-no { font-size: 22px; font-weight: bold; color: #f8fafc; min-width: 6.5em; text-align: center; }
+    .fd-side { display: flex; flex-direction: column; gap: 14px; }
+    .fd-badge {
+      align-self: flex-start; font-size: 17px; font-weight: bold; color: #0b1220; background: #facc15;
+      border-radius: 8px; padding: 6px 12px;
+    }
+    .fd-box { background: #101c30; border: 1px solid #30435d; border-radius: 12px; padding: 14px 16px; }
+    #fd-countdown { font-size: 46px; font-weight: bold; color: #f8fafc; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    #fd-countdown.near { color: #fdba74; }
+    #fd-countdown.hit { color: #f87171; }
+    #fd-countdown-sub { font-size: 15px; color: #a9bdd5; margin-top: 4px; }
+    #fd-model-now { font-size: 22px; font-weight: bold; color: #f8fafc; }
+    #fd-event-info { font-size: 16px; color: #cfe0f5; line-height: 1.6; margin-top: 6px; }
+    .fd-table { width: 100%; border-collapse: collapse; font-size: 17px; font-variant-numeric: tabular-nums; }
+    .fd-table th, .fd-table td { padding: 8px 10px; border-bottom: 1px solid #30435d; text-align: right; color: #e2ecf8; }
+    .fd-table th { font-size: 14px; color: #a9bdd5; font-weight: normal; }
+    .fd-table th:first-child, .fd-table td:first-child { text-align: left; }
+    .fd-table tr.cur td { background: #1e3a5f; color: #ffffff; font-weight: bold; }
+    .fd-table td.miss { color: #f87171; }
+    .fd-table td.hit { color: #4ade80; }
+    .fd-table tr.cur td.miss { color: #fca5a5; }
+    .fd-table tr.cur td.hit { color: #86efac; }
+    .fd-table-title { font-size: 15px; color: #a9bdd5; margin: 0 0 6px; }
+    #fd-caption { font-size: 17px; color: #e2ecf8; line-height: 1.7; margin: 14px 0 0; }
+    .fd-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; color: #cfe0f5; }
+    .fd-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
+
     /* 歷史回放模式（11/27）：沿用即時模式的俯視圖，多一條播放控制列 */
     #playback-controls {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
@@ -352,22 +398,59 @@
       <span id="playback-time">—</span>
     </div>
 
+    <!-- 歷史回放「協同對照」才顯示（11/28）：三個模型切換、事件切換 -->
+    <div id="fd-controls" style="display:none;">
+      <div id="fd-models" role="group" aria-label="切換模型"></div>
+      <div id="fd-events">
+        <button type="button" id="fd-prev">◀ 上一件</button>
+        <span id="fd-event-no">第 1／5 件</span>
+        <button type="button" id="fd-next">下一件 ▶</button>
+      </div>
+    </div>
+
     <div class="grid" style="margin-bottom:0;">
       <div class="live-node">
-        <h3>路口 A｜號誌十字路口</h3>
+        <h3 id="live-title-a">路口 A｜號誌十字路口</h3>
         <svg id="live-map-a" class="live-map" viewBox="100 100 200 200"
              role="img" aria-label="路口 A 即時俯視圖"></svg>
         <div id="live-stats-a" class="live-stats"></div>
       </div>
-      <div class="live-node">
+      <div class="live-node" id="live-node-b">
         <h3>路口 B｜無號誌 T 字路口</h3>
         <svg id="live-map-b" class="live-map" viewBox="100 100 200 200"
              role="img" aria-label="路口 B 即時俯視圖"></svg>
         <div id="live-stats-b" class="live-stats"></div>
       </div>
+      <!-- 協同對照：取代路口 B 的位置（11/28） -->
+      <div id="fd-side" class="fd-side" style="display:none;">
+        <span class="fd-badge">純模型判斷（不含 TTC 規則）</span>
+        <div class="fd-box">
+          <div id="fd-countdown" aria-live="off">—</div>
+          <div id="fd-countdown-sub"></div>
+        </div>
+        <div class="fd-box">
+          <div id="fd-model-now">—</div>
+          <div id="fd-event-info"></div>
+        </div>
+        <div class="fd-box">
+          <p class="fd-table-title">此刻兩台事件車的危險機率</p>
+          <table class="fd-table" id="fd-now-table"></table>
+        </div>
+        <div class="fd-box">
+          <p class="fd-table-title" id="fd-sum-title">事件前 3 秒內（判定是否抓到的時段）</p>
+          <table class="fd-table" id="fd-sum-table"></table>
+        </div>
+        <div class="fd-legend">
+          <span><i style="background:#4ade80"></i>安全</span>
+          <span><i style="background:#facc15"></i>注意</span>
+          <span><i style="background:#f87171"></i>危險</span>
+          <span><i style="background:none; border:2px solid #ffffff"></i>事件的兩台車（①②）</span>
+        </div>
+      </div>
     </div>
+    <p id="fd-caption" style="display:none;"></p>
 
-    <div class="live-legend">
+    <div class="live-legend" id="live-legend">
       <span><i style="background:#4ade80"></i>安全</span>
       <span><i style="background:#facc15"></i>注意</span>
       <span><i style="background:#f87171"></i>危險</span>
@@ -1004,8 +1087,9 @@ function renderLiveMap(node, vehicles) {
     }
   }
 
-  // 等級高的最後畫，才不會被安全的車蓋住
-  for (const v of [...placed].sort((a, b) => a.level - b.level)) {
+  // 等級高的最後畫，才不會被安全的車蓋住；協同對照的事件車（highlight）畫在最上面
+  const order = v => (v.level ?? 0) + (v.highlight ? 10 : 0);
+  for (const v of [...placed].sort((a, b) => order(a) - order(b))) {
     const color = LIVE_LEVEL_COLOR[v.level] ?? "#cbd5e1";
     const sx = v.x;
     const sy = liveY(v.y);
@@ -1021,6 +1105,12 @@ function renderLiveMap(node, vehicles) {
     const car = liveSvg("g", {
       transform: `translate(${sx} ${sy}) rotate(${Number(v.heading) || 0})`
     }, cars);
+    if (v.highlight) {   // 協同對照：事件的兩台車加白色粗外框
+      liveSvg("rect", {
+        x: -1.7, y: -0.8, width: 3.4, height: 6.1, rx: 0.9,
+        fill: "none", stroke: "#ffffff", "stroke-width": 0.7
+      }, car);
+    }
     liveSvg("rect", {
       x: -0.9, y: 0, width: 1.8, height: 4.5, rx: 0.4,
       fill: color, stroke: "#0b1220", "stroke-width": 0.3
@@ -1028,20 +1118,20 @@ function renderLiveMap(node, vehicles) {
 
     const title = liveSvg("title", {}, car);
     const [conflictText, distText] = liveConflictText(v);
-    title.textContent =
+    if (typeof v.title === "string") title.textContent = v.title; else title.textContent =
       `${v.vehicle_id}｜${LIVE_LEVEL_NAME[v.level] ?? "未知"}` +
       `（模型 ${v.risk_pred ?? "—"}／規則 ${v.risk_rule ?? "—"}）\n` +
       `速度 ${liveFixed(v.speed * 3.6, 1, " km/h")}｜車道 ${v.lane_id ?? "—"}\n` +
       `TTC ${liveFixed(v.ttc_now, 2, " s")}｜距離 ${distText}\n` +
       `衝突對象 ${conflictText}｜前車 ${v.rule_target ?? "—"}`;
 
-    if (v.level >= 1) {
+    if (v.level >= 1 || v.highlight) {
       const text = liveSvg("text", {
-        x: sx + 3, y: sy - 3, "font-size": 4.5, fill: color,
+        x: sx + 3, y: sy - 3, "font-size": v.highlight ? 7 : 4.5, fill: v.highlight ? "#ffffff" : color,
         stroke: "#0b1220", "stroke-width": 0.8, "paint-order": "stroke",
         "font-weight": "bold"
       }, labels);
-      text.textContent = v.vehicle_id;
+      text.textContent = v.label ?? v.vehicle_id;
     }
   }
 
@@ -1221,7 +1311,8 @@ function stopLivePolling() {
 // 有新錄製：python3 dashboard/make_replay.py <錄製資料夾> -o dashboard/replay_live_YYYYMMDD.json，
 // 再在下面陣列加一筆（檔名要符合 server.py 白名單 replay_live_YYYYMMDD）。
 const PLAYBACK_FILES = [
-  { file: "./replay_live_20261126.json", label: "2026-11-26 23:55–00:05 錄製" }
+  { file: "./replay_live_20261126.json", label: "2026-11-26 23:55–00:05 錄製" },
+  { file: "./replay_fdcompare_a.json", label: "協同對照：A 路口 5 件（蒸餾前漏、蒸餾後抓到）" }
 ];
 const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 2];
 const PLAYBACK_MAX_DT_S = 0.25;    // 分頁切走再回來時，一次最多前進這麼多（真實秒數）
@@ -1241,6 +1332,11 @@ async function loadPlaybackFile(file) {
   if (!response.ok) throw new Error(`${file}：HTTP ${response.status}`);
   const data = await response.json();
   if (data.version !== 1) throw new Error(`${file}：不認得的格式版本 ${data.version}`);
+  if (data.kind === "fd_compare") {             // 協同對照（make_fd_compare.py，11/28）
+    data._col = Object.fromEntries(data.fields.map((name, i) => [name, i]));
+    playbackCache.set(file, data);
+    return data;
+  }
   const col = Object.fromEntries(data.fields.map((name, i) => [name, i]));
   const scol = Object.fromEntries(data.stat_fields.map((name, i) => [name, i]));
   data._col = col;
@@ -1313,6 +1409,10 @@ function renderPlayback(force = false) {
   const step = pbStep(playback.t);
   if (!force && step === playback.shownStep) return;   // 時間步沒變就不重畫
   playback.shownStep = step;
+  if (data.kind === "fd_compare") {
+    renderFdCompare(step);
+    return;
+  }
 
   const snap = playbackSnapshot(data, step);
   for (const node of Object.keys(data.nodes)) {
@@ -1397,7 +1497,7 @@ function stepPlayback(delta) {
 
 function jumpToNextDanger() {
   const data = playback.data;
-  if (!data) return;
+  if (!data || data.kind === "fd_compare") return;
   const step = pbStep(playback.t);
   const index = data.alerts.findIndex((a, i) => a.level === 2 && data._alertSteps[i] > step);
   pausePlayback();
@@ -1417,11 +1517,20 @@ async function initializePlayback(file) {
     status.textContent = "載入錄製資料中…";
     status.style.color = "";
     const data = await loadPlaybackFile(file);
+    const wasFd = playback.data?.kind === "fd_compare";
     playback.data = data;
     playback.file = file;
-    playback.duration = Math.max(...Object.values(data.nodes).map(n => n.duration));
-    playback.t = 0;
-    document.getElementById("playback-range").max = String(pbStep(playback.duration));
+    if (data.kind === "fd_compare") {
+      playback.speed = FD_DEFAULT_SPEED;
+      setFdLayout(true);
+      fdSelectEvent(fd.event, false);            // 設定時間長度與視野（第一次是第 1 件）
+    } else {
+      if (wasFd) playback.speed = 1;
+      setFdLayout(false);
+      playback.duration = Math.max(...Object.values(data.nodes).map(n => n.duration));
+      playback.t = 0;
+      document.getElementById("playback-range").max = String(pbStep(playback.duration));
+    }
   }
   renderPlayback(true);
   renderPlaybackButtons();
@@ -1429,6 +1538,9 @@ async function initializePlayback(file) {
 
 function playbackSourceText() {
   const m = playback.data?.meta;
+  if (playback.data?.kind === "fd_compare") {
+    return "資料來源：歷史回放：協同對照（A 路口測試時段 SUMO 車流離線重播、三個模型推論，非即時）";
+  }
   return m
     ? `資料來源：歷史回放：${m.start}–${m.end} 錄製的真實 MEC 推論結果（非即時）`
     : "資料來源：歷史回放（非即時）";
@@ -1477,6 +1589,9 @@ function playbackSourceText() {
     if (event.key === " ") {
       event.preventDefault();          // 不要捲動頁面，也不要觸發聚焦中按鈕的 click
       if (!event.repeat) togglePlayback();
+    } else if (playback.data?.kind === "fd_compare" && ["1", "2", "3"].includes(event.key)) {
+      const m = playback.data.models[Number(event.key) - 1];   // 協同對照：1／2／3 切模型
+      if (m) fdSelectModel(m.key);
     } else if (tag !== "INPUT" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
       stepPlayback(event.key === "ArrowLeft" ? -0.1 : 0.1);
@@ -1485,6 +1600,228 @@ function playbackSourceText() {
   document.addEventListener("keyup", event => {
     if (dashboardMode === "playback" && event.key === " ") event.preventDefault();
   });
+})();
+
+// ===== 歷史回放「協同對照」（11/28）=====
+// 資料：dashboard/make_fd_compare.py → replay_fdcompare_a.json（A 路口測試時段 SUMO 車流離線重播；
+// 特徵與視窗跟 training/events.py 相同）。A 單獨（第 0 輪）漏掉、聯邦蒸餾後（第 5 輪）抓到、
+// B 路口的模型（第 0 輪）本來就抓得到的 5 件危險事件，每件事件前 6 秒到後 1.5 秒。
+// 共用歷史回放的播放時鐘；切模型時間不動、只換顏色；只顯示模型等級（不併規則）。
+const FD_DEFAULT_SPEED = 0.5;
+const FD_DEFAULT_VIEWBOX = "100 100 200 200";      // 一般回放／即時模式的路口 A 視野
+const fd = { model: "a0", event: 0 };
+
+function fdEvent() {
+  return playback.data?.events?.[fd.event] ?? null;
+}
+
+function fdModel(key = fd.model) {
+  return playback.data?.models?.find(m => m.key === key) ?? null;
+}
+
+function fdLeadText(s) {
+  if (!s.caught || s.lead_s == null) return "未警示";
+  return s.lead_capped ? `${s.lead_s.toFixed(1)} 秒以上` : `${s.lead_s.toFixed(1)} 秒`;
+}
+
+function setFdLayout(on) {
+  document.getElementById("fd-controls").style.display = on ? "" : "none";
+  document.getElementById("fd-side").style.display = on ? "" : "none";
+  document.getElementById("fd-caption").style.display = on ? "" : "none";
+  document.getElementById("live-node-b").style.display = on ? "none" : "";
+  document.getElementById("live-legend").style.display = on ? "none" : "";
+  document.getElementById("live-alerts-title").style.display = on ? "none" : "";
+  document.getElementById("live-alerts").style.display = on ? "none" : "";
+  document.getElementById("playback-next-danger").style.display = on ? "none" : "";
+  document.getElementById("live-title-a").textContent =
+    on ? "路口 A｜號誌十字路口（放大到事件附近）" : "路口 A｜號誌十字路口";
+  if (!on) {
+    document.getElementById("live-map-a").setAttribute("viewBox", FD_DEFAULT_VIEWBOX);
+    if (dashboardMode === "playback") setLivePanelText("playback");   // 換回錄製回放的標題與說明
+    return;
+  }
+  const data = playback.data;
+  document.getElementById("live-title").textContent = "歷史回放｜" + data.meta.title;
+  document.getElementById("live-desc").textContent =
+    data.meta.note + "同一台車、同一刻切換三個模型，看顏色變化；切模型時間不動。" +
+    "鍵盤：空白鍵播放／暫停、←／→ 前後 0.1 秒、1／2／3 切模型。";
+  document.getElementById("fd-caption").textContent = data.meta.caption;
+  document.getElementById("live-stats-b").replaceChildren();
+  renderFdModelButtons();
+}
+
+function renderFdModelButtons() {
+  const box = document.getElementById("fd-models");
+  if (!box.childElementCount) {
+    playback.data.models.forEach((m, i) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.model = m.key;
+      button.title = `${m.weights}｜門檻 注意 ${m.caution}／危險 ${m.danger}（鍵盤 ${i + 1}）`;
+      button.append(m.label);
+      const small = document.createElement("small");
+      small.textContent = `危險門檻 ${m.danger.toFixed(2)}`;
+      button.appendChild(small);
+      button.addEventListener("click", () => fdSelectModel(m.key));
+      box.appendChild(button);
+    });
+  }
+  for (const button of box.querySelectorAll("button")) {
+    const active = button.dataset.model === fd.model;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+}
+
+function fdSelectModel(key) {
+  if (!fdModel(key)) return;
+  fd.model = key;                                // 時間不動，只換顏色
+  renderFdModelButtons();
+  renderPlayback(true);
+}
+
+// 切到第 index 件：從事件前 6 秒開始，autoplay 時自動播放
+function fdSelectEvent(index, autoplay = true) {
+  const events = playback.data.events;
+  fd.event = Math.min(Math.max(0, index), events.length - 1);
+  const ev = fdEvent();
+  pausePlayback();
+  playback.duration = Math.round((ev.frames.length - 1)) / 10;
+  playback.t = 0;
+  document.getElementById("playback-range").max = String(ev.frames.length - 1);
+  const [x0, y0, size] = ev.view;                // SUMO 座標（y 往北）→ SVG（y 往下）
+  document.getElementById("live-map-a").setAttribute("viewBox", `${x0} ${400 - y0 - size} ${size} ${size}`);
+  document.getElementById("fd-event-no").textContent = `第 ${fd.event + 1}／${events.length} 件`;
+  document.getElementById("fd-prev").disabled = fd.event === 0;
+  document.getElementById("fd-next").disabled = fd.event === events.length - 1;
+  renderPlayback(true);
+  renderPlaybackButtons();
+  if (autoplay) playPlayback();
+}
+
+function fdTable(table, head, rows) {
+  table.replaceChildren();
+  const tr = table.insertRow();
+  for (const h of head) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    tr.appendChild(th);
+  }
+  for (const { cells, cur } of rows) {
+    const row = table.insertRow();
+    if (cur) row.className = "cur";
+    for (const c of cells) {
+      const td = row.insertCell();
+      if (typeof c === "object" && c !== null) {
+        td.textContent = c.text;
+        if (c.cls) td.className = c.cls;
+        if (c.color) td.style.color = c.color;
+      } else {
+        td.textContent = c;
+      }
+    }
+  }
+}
+
+function renderFdCompare(step) {
+  const data = playback.data;
+  const ev = fdEvent();
+  const model = fdModel();
+  const c = data._col;
+  const k = Math.min(step, ev.frames.length - 1);
+  const simT = ev.t_start + k * 0.1;
+  const lvKey = "lv_" + model.key;
+  const pKey = "p_" + model.key;
+
+  const vehicles = ev.frames[k].map(row => {
+    const id = ev.ids[row[c.vid]];
+    const p = row[c[pKey]];
+    const highlight = row[c.vid] === ev.a || row[c.vid] === ev.b;
+    return {
+      node: "A", vehicle_id: id, x: row[c.x], y: row[c.y], heading: row[c.heading], speed: row[c.speed],
+      level: row[c[lvKey]],
+      conflict_with: row[c.conflict_with] == null ? null : ev.ids[row[c.conflict_with]],
+      rule_target: null, highlight,
+      label: highlight ? (row[c.vid] === ev.a ? "①" : "②") : undefined,   // 兩台很近時車號會疊在一起
+      title: `${id}｜${model.short}：${LIVE_LEVEL_NAME[row[c[lvKey]]]}（危險機率 ${p.toFixed(4)}）\n` +
+             data.models.map(m => `${m.short} ${row[c["p_" + m.key]].toFixed(4)}`).join("｜") + "\n" +
+             `速度 ${liveFixed(row[c.speed] * 3.6, 1, " km/h")}｜衝突對象 ` +
+             (row[c.conflict_with] == null ? "無" : ev.ids[row[c.conflict_with]])
+    };
+  });
+  renderLiveMap("A", vehicles);
+
+  // 倒數：事件時刻＝兩台車 min(TTC, PET) 首次 < 1.5 秒
+  const remain = ev.t_event - simT;
+  const cd = document.getElementById("fd-countdown");
+  const inWindow = remain <= data.meta.lookback_s + 1e-6 && remain >= -data.meta.after_tol_s - 1e-6;
+  if (remain > 0.05) {
+    cd.textContent = `距離衝突 ${remain.toFixed(1)} 秒`;
+    cd.className = remain <= data.meta.lookback_s + 1e-6 ? "near" : "";
+  } else {
+    cd.textContent = "衝突發生";
+    cd.className = "hit";
+  }
+  document.getElementById("fd-countdown-sub").textContent =
+    (inWindow ? "▶ 判定時段（事件前 3 秒～後 0.5 秒）：這段有警示才算抓到｜" : "") +
+    `sim_time ${simT.toFixed(1)} s（事件 ${ev.t_event.toFixed(1)} s）`;
+
+  // 目前模型與事件資訊
+  document.getElementById("fd-model-now").textContent =
+    `目前模型：${model.label}（門檻 注意 ${model.caution}／危險 ${model.danger}）`;
+  document.getElementById("fd-event-info").textContent =
+    `事件車：① ${ev.a_id} × ② ${ev.b_id}｜${ev.type_text}`;
+
+  // 此刻兩台事件車在三個模型下的機率（目前模型那欄醒目）
+  const rowOf = idx => ev.frames[k].find(row => row[c.vid] === idx);
+  const nowRows = data.models.map(m => ({
+    cur: m.key === model.key,
+    cells: [m.short, ...[ev.a, ev.b].map(idx => {
+      const row = rowOf(idx);
+      if (!row) return "—";
+      const lv = row[c["lv_" + m.key]];
+      return { text: `${row[c["p_" + m.key]].toFixed(4)} ${LIVE_LEVEL_NAME[lv]}`, color: LIVE_LEVEL_COLOR[lv] };
+    })]
+  }));
+  fdTable(document.getElementById("fd-now-table"), ["模型", "① " + ev.a_id, "② " + ev.b_id], nowRows);
+
+  // 事件前 3 秒內：最高危險機率、提前幾秒警示
+  const sumRows = data.models.map(m => {
+    const s = ev.summary[m.key];
+    return {
+      cur: m.key === model.key,
+      cells: [m.short, m.danger.toFixed(2), s.max_p.toFixed(4),
+              { text: fdLeadText(s), cls: s.caught ? "hit" : "miss" }]
+    };
+  });
+  fdTable(document.getElementById("fd-sum-table"),
+          ["模型", "危險門檻", "最高危險機率", "提前警示"], sumRows);
+
+  // 控制列、狀態列
+  const rel = simT - ev.t_event;
+  const relText = (rel < 0 ? "事件前 " : "事件後 ") + Math.abs(rel).toFixed(1) + " s";
+  document.getElementById("playback-time").textContent =
+    `第 ${fd.event + 1} 件　${relText}　｜　${playback.speed}×`;
+  const range = document.getElementById("playback-range");
+  if (Number(range.value) !== step) range.value = String(step);
+  const status = document.getElementById("live-status");
+  status.textContent =
+    `協同對照 第 ${fd.event + 1}／${data.events.length} 件｜${relText}｜${playback.speed}× = ` +
+    `${playback.speed} 倍真實車速（依 sim_time）｜顏色＝${model.label}的等級（純模型，不含 TTC 規則）`;
+  status.style.color = "";
+  document.getElementById("live-stats-a").replaceChildren(...[
+    `目前模型 ${model.short}`, `畫面內 ${vehicles.length} 台`,
+    "「提前警示」＝兩台事件車任一台第一次 ≥ 危險門檻比事件早幾秒（判定時段從事件前 3 秒算起）"
+  ].map(text => {
+    const span = document.createElement("span");
+    span.textContent = text;
+    return span;
+  }));
+}
+
+(function setupFdControls() {
+  document.getElementById("fd-prev").addEventListener("click", () => fdSelectEvent(fd.event - 1));
+  document.getElementById("fd-next").addEventListener("click", () => fdSelectEvent(fd.event + 1));
 })();
 
 function showPlaybackError(error) {
@@ -1832,6 +2169,22 @@ function setLivePanelText(mode) {
   }
   renderLiveAlerts([], "等待資料");
   playback.shownStep = -1;
+  // 協同對照的版面只在回放模式且載入協同對照檔時；切去即時模式要還原
+  if (mode !== "playback" || playback.data?.kind !== "fd_compare") {
+    for (const id of ["fd-controls", "fd-side", "fd-caption"]) document.getElementById(id).style.display = "none";
+    for (const id of ["live-node-b", "live-legend", "live-alerts-title", "live-alerts", "playback-next-danger"]) {
+      document.getElementById(id).style.display = "";
+    }
+    document.getElementById("live-title-a").textContent = "路口 A｜號誌十字路口";
+    document.getElementById("live-map-a").setAttribute("viewBox", FD_DEFAULT_VIEWBOX);
+  } else {
+    setFdLayout(true);
+    const ev = fdEvent();
+    if (ev) {
+      const [x0, y0, size] = ev.view;
+      document.getElementById("live-map-a").setAttribute("viewBox", `${x0} ${400 - y0 - size} ${size} ${size}`);
+    }
+  }
 }
 
 async function setDashboardMode(mode) {
