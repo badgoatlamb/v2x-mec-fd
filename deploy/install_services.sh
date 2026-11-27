@@ -107,6 +107,10 @@ Type=simple
 User=$(id -un)
 WorkingDirectory=${ROOT}
 Environment=MEC_NODE=${node}
+# PyTorch 只用 1 條執行緒（2026-11-27）：預設 = CPU 數，OpenMP 執行緒會空轉；
+# A、B 兩個 MEC 搶 4 顆 vCPU 時推論從 0.3 ms 變成 40～100 ms。模型很小，1 條最快
+Environment=OMP_NUM_THREADS=1
+Environment=MKL_NUM_THREADS=1
 ExecStart=${PY} -m uvicorn mec_app.app:app --host 172.16.6.10 --port ${port} --log-level info
 StandardOutput=append:${ROOT}/logs/mec_${node}.out
 StandardError=append:${ROOT}/logs/mec_${node}.out
