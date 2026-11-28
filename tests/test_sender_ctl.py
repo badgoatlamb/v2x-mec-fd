@@ -150,6 +150,13 @@ check("舊的 live03 sender 都結束", not any(S.pid_alive(p) for p in pids1.va
 check("舊的假 sumo 子行程被收掉", not any(S.pid_alive(k) for k in kids1), str(kids1))
 log_a = (TMP / "sender_a.log").read_text()
 check("新 log 是 replay 的", "預設 replay" in log_a)
+check("log 是附加：上一輪 live03 的 SIGINT 摘要還在", "預設 live03" in log_a
+      and log_a.index("（失敗 0）") < log_a.index("預設 replay"), log_a[-300:])
+fake_log = TMP / "parse.log"
+fake_log.write_text("=== sender-ctl x 預設 live03\n  sim 9.0s｜本步 9 台｜已送 99 筆｜倍速 0.50x\n送出 99 筆\n"
+                    "\n=== sender-ctl y 預設 replay\n=== cmd\n")
+check("新一輪還沒印進度 → 不拿上一輪的進度", S.parse_progress(fake_log) is None, str(S.parse_progress(fake_log)))
+check("錯誤 log 只取這一輪", S.log_tail(fake_log)[0].startswith("=== sender-ctl y"), str(S.log_tail(fake_log)))
 ls = S.CTL.last_stop
 check("舊 sender 是用 SIGINT 停的（沒升級 SIGTERM）", ls and set(ls["sigint"]) == set(pids1.values())
       and not ls["sigterm"], str(ls))

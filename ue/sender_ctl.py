@@ -8,7 +8,9 @@
 
 每個預設都同時跑 A、B：
     .venv/bin/python -u ue/sumo_ue_sender.py --intersection {A,B} --interface uesimtun0 <預設參數>
-工作目錄 ~/v2x-mec-fd，輸出寫 /tmp/sender_a.log、/tmp/sender_b.log（tail -f 照舊能看）。
+工作目錄 ~/v2x-mec-fd，輸出「附加」寫 /tmp/sender_a.log、/tmp/sender_b.log（tail -f 照舊能看）：
+每次啟動先寫一行「=== sender-ctl …」標頭，上一輪停止時印的 T_total 摘要會留在標頭之前；
+進度與錯誤 log 只看最後一個標頭之後的內容。
 
 資料流：
     面板（瀏覽器）→ Kong /mec/dash → VM1 mec-dash /api/sender/... → 本服務 192.168.113.132:5020
@@ -90,6 +92,7 @@ PRESETS: dict[str, dict[str, Any]] = {
 }
 
 # sender 每 30 秒印一行：  sim 123.4s｜本步 18 台｜已送 12,345 筆｜倍速 0.99x｜回報 …
+RUN_HEADER = "=== sender-ctl "
 PROGRESS_RE = re.compile(r"sim ([\d.]+)s｜本步 (\d+) 台｜已送 ([\d,]+) 筆｜倍速 ([\d.]+)x")
 
 
@@ -208,6 +211,12 @@ def _stdout_file(pid: int) -> str | None:
     return target if target.startswith("/") and os.path.isfile(target) else None
 
 
+def _current_run(text: str) -> str:
+    """只留最後一個 sender-ctl 標頭之後的內容（同一個 log 檔裡上一輪的進度不算）。"""
+    i = text.rfind(RUN_HEADER)
+    return text if i < 0 else text[i:]
+
+
 def parse_progress(path: str | Path | None) -> dict[str, Any] | None:
     """log 最後一行進度：sim_time、本步車數、已送筆數、倍速、這行距今幾秒（以檔案修改時間估）。"""
     if not path:
@@ -221,7 +230,7 @@ def parse_progress(path: str | Path | None) -> dict[str, Any] | None:
             text = fh.read().decode("utf-8", "replace")
     except OSError:
         return None
-    hits = PROGRESS_RE.findall(text)
+    hits = PROGRESS_RE.findall(_current_run(text))
     if not hits:
         return None
     sim, veh, sent, speed = hits[-1]
@@ -234,7 +243,7 @@ def log_tail(path: str | Path, lines: int = 12) -> list[str]:
         p = Path(path)
         with open(p, "rb") as fh:
             fh.seek(max(0, p.stat().st_size - LOG_TAIL_BYTES))
-            return fh.read().decode("utf-8", "replace").splitlines()[-lines:]
+            return _current_run(fh.read().decode("utf-8", "replace")).splitlines()[-lines:]
     except OSError:
         return []
 
@@ -385,8 +394,8 @@ class Controller:
         for n in NODES:
             lp = log_path(n)
             cmd = build_cmd(preset_id, n)
-            with open(lp, "w", encoding="utf-8") as fh:
-                fh.write(f"=== sender-ctl {datetime.now().isoformat(timespec='seconds')} "
+            with open(lp, "a", encoding="utf-8") as fh:
+                fh.write(f"\n{RUN_HEADER}{datetime.now().isoformat(timespec='seconds')} "
                          f"預設 {preset_id}（{PRESETS[preset_id]['name']}）路口 {n}\n"
                          f"=== {' '.join(cmd)}\n")
                 fh.flush()
