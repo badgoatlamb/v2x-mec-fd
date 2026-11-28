@@ -213,12 +213,12 @@ with TestClient(D.app) as c:
     check("status 代轉 200", r.status_code == 200 and r.json()["running"] is False, r.text)
     check("有帶 X-Token、打到 VM2 5020", seen and seen[-1] == ("GET", "http://192.168.113.132:5020/status", "tok-abc"),
           str(seen[-1:]))
-    for pid in ("live03", "live10", "replay"):
+    for pid in ("live03", "live10"):
         r = c.post(f"/api/sender/start/{pid}")
         check(f"start {pid} 代轉", r.status_code == 200 and r.json()["preset"] == pid
               and seen[-1][:2] == ("POST", f"http://192.168.113.132:5020/start/{pid}"), r.text)
     n = len(seen)
-    for bad in ("live3", "replay2", "live03x", "..%2Fstop", "LIVE03", "rm%20-rf"):
+    for bad in ("replay", "live3", "replay2", "live03x", "..%2Fstop", "LIVE03", "rm%20-rf"):
         r = c.post(f"/api/sender/start/{bad}")
         check(f"白名單外 {bad!r} → 404", r.status_code == 404, str(r.status_code))
     check("白名單外的 id 沒有被轉出去", len(seen) == n, str(seen[n:]))

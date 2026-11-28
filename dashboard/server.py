@@ -365,7 +365,8 @@ async def static_json(name: str) -> FileResponse:
 #   面板 → Kong /mec/dash → 本服務 /api/sender/... → http://192.168.113.132:5020/...（帶 X-Token）
 #   只有固定預設（白名單），不能從網頁給任意指令或參數。VM2 連不到 → 502，不影響 /api/live
 SENDER_CTL_URL = os.environ.get("SENDER_CTL_URL", "http://192.168.113.132:5020").rstrip("/")
-_SENDER_PRESET = re.compile(r"live03|live10|replay")
+# 11/28 使用者：拿掉「重播車流」（會讓人以為不是現場 SUMO；要看大量車流用歷史回放）
+_SENDER_PRESET = re.compile(r"live03|live10")
 SENDER_TIMEOUT = {"status": 2.0, "stop": 15.0, "start": 20.0}   # start＝先停舊的（最多約 13 秒）＋啟動檢查 2 秒
 _sender_transport: httpx.AsyncBaseTransport | None = None      # 測試時換成 httpx.MockTransport
 
