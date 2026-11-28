@@ -109,8 +109,20 @@ class NodeState:
 
 
 def _level(rec: dict[str, Any]) -> int:
-    """這筆紀錄的警示等級：模型與規則取較高者（-1＝模型還沒輸出，當 0）。"""
+    """「AI＋TTC 規則」的警示等級：模型與規則取較高者（-1＝模型還沒輸出，當 0）。"""
     return max(int(rec.get("risk_pred") or 0), int(rec.get("risk_rule") or 0), 0)
+
+
+def _level_model(rec: dict[str, Any]) -> int:
+    """「AI 模型」（純模型）的警示等級：只看 risk_pred（-1＝模型還沒輸出，當 0）。
+
+    11/28（待處理 #4a）：教授 SPEC 的 TTC 規則是對照組，面板預設只看模型；max 版留作切換。
+    """
+    return max(int(rec.get("risk_pred") or 0), 0)
+
+
+# 兩份警示清單：鍵 → 算等級的函式。規則相同（等級升高或第一次就 ≥ 1 才記一筆），只差等級怎麼算
+LEVEL_FUNCS = {"model": _level_model, "max": _level}
 
 
 class Aggregator:
@@ -119,7 +131,12 @@ class Aggregator:
     def __init__(self, nodes: list[str]) -> None:
         self.nodes = {n: NodeState(n) for n in nodes}
         self.vehicles: dict[tuple[str, str], dict[str, Any]] = {}   # (路口, 車號) → 最新紀錄
-        self.alerts: deque[dict[str, Any]] = deque(maxlen=ALERTS_MAX)
+        # 兩份警示清單（#4a）：model＝純模型、max＝模型與規則取高者。alerts 是 alerts_max 的別名（舊欄位）
+        self.alerts_model: deque[dict[str, Any]] = deque(maxlen=ALERTS_MAX)
+        self.alerts_max: deque[dict[str, Any]] = deque(maxlen=ALERTS_MAX)
+        self.alerts = self.alerts_max
+        # 累計告警次數（不受 ALERTS_MAX 限制）：清單 → 路口 → {1: 注意筆數, 2: 危險筆數}
+        self.alert_counts = {k: {n: {1: 0, 2: 0} for n in nodes} for k in LEVEL_FUNCS}
 
     # -- 寫入 ---------------------------------------------------------------
     def ingest(self, node: str, resp: dict[str, Any], now: float | None = None) -> None:
@@ -153,11 +170,15 @@ class Aggregator:
                 st.t3.append(t3)
             key = (node, str(rec.get("vehicle_id")))
             prev = self.vehicles.get(key)
-            lvl = _level(rec)
-            # 警示：等級升高（或第一次就 ≥1）才記一筆，避免同一台車每 0.1 秒刷一次
-            if lvl >= 1 and (prev is None or lvl > prev["level"]):
-                self.alerts.appendleft(self._alert(node, rec, lvl, now))
-            self.vehicles[key] = {**rec, "node": node, "level": lvl, "seen": now}
+            levels = {k: f(rec) for k, f in LEVEL_FUNCS.items()}
+            # 警示：等級升高（或第一次就 ≥1）才記一筆，避免同一台車每 0.1 秒刷一次；兩份清單各自判斷
+            for k, lvl in levels.items():
+                if lvl >= 1 and (prev is None or lvl > prev["level_" + k]):
+                    getattr(self, "alerts_" + k).appendleft(self._alert(node, rec, lvl, now))
+                    self.alert_counts[k][node][lvl] += 1
+            # level＝max（舊欄位，保留相容）；level_model／level_max 給面板依「判斷依據」切換
+            self.vehicles[key] = {**rec, "node": node, "level": levels["max"],
+                                  "level_model": levels["model"], "level_max": levels["max"], "seen": now}
         st.counts.append((now, st.records_total))
         st.last_ok, st.error = now, None
 
@@ -217,6 +238,9 @@ class Aggregator:
                 "e2e_count": len(st.e2e),
                 "e2e_age_s": None if st.e2e_last is None else round(now - st.e2e_last, 2),
                 "e2e_errors_total": st.e2e_errors_total,
+                # 累計告警次數（匯聚服務啟動以來；#4a 的「AI 風險告警」卡片）
+                "alert_counts": {k: {"caution": c[n][1], "danger": c[n][2]}
+                                 for k, c in self.alert_counts.items()},
             }
         vehicles = sorted(self.vehicles.values(), key=lambda v: (v["node"], -v["level"], str(v["vehicle_id"])))
         return {
@@ -224,7 +248,11 @@ class Aggregator:
             "poll_interval_s": POLL_S,
             "nodes": nodes,
             "vehicles": [{k: v for k, v in x.items() if k != "seen"} for x in vehicles],
-            "alerts": list(self.alerts)[:50],
+            # 兩份警示（#4a）：alerts_model＝純模型（面板預設）、alerts_max＝模型與規則取高者；
+            # alerts 是舊欄位＝alerts_max，保留以免其他地方壞掉
+            "alerts_model": list(self.alerts_model)[:50],
+            "alerts_max": list(self.alerts_max)[:50],
+            "alerts": list(self.alerts_max)[:50],
             "note": ("median_mec_ms 為 MEC 處理時間 T2+T3；median_e2e_ms 為 UE 回報的端到端 "
                      "T_total（UE→5G→MEC→5G→UE，VM2 自己計時），最近 1000 筆"),
         }

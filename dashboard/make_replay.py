@@ -8,10 +8,10 @@
 meta.json（live.jsonl.gz 不用）。輸出檔名要符合 replay_live_YYYYMMDD.json，匯聚服務才會提供
 （server.py 的白名單）；前端在 index.html 的 PLAYBACK_FILES 陣列加一筆即可選到。
 
-輸出格式（version 1）：
+輸出格式（version 2；11/28 #4a 起警示分兩份。version 1 只有一份 alerts＝max，前端仍相容）：
 
     {
-      "version": 1,
+      "version": 2,
       "meta": {
         "start": "2026-11-26 23:55", "end": "00:05",   # 台北時間（end 只有時分）
         "started_at": <epoch>, "ended_at": <epoch>,
@@ -36,8 +36,9 @@ meta.json（live.jsonl.gz 不用）。輸出檔名要符合 replay_live_YYYYMMDD
         },
         "B": {...}
       },
-      "alerts": [ {node, t, ts, seq, vehicle_id, level, risk_pred, risk_rule, conflict_with,
-                   rule_target, ttc_now, rel_dist, t3_infer_ms}, ... ]   # 依 t 由小到大
+      "alerts_model": [ {node, t, ts, seq, vehicle_id, level, risk_pred, risk_rule, conflict_with,
+                         rule_target, ttc_now, rel_dist, t3_infer_ms}, ... ],  # 純模型，依 t 由小到大
+      "alerts_max":   [ ...同上，等級＝max(模型, 規則)... ]
     }
 
 - frames 裡的「車」「車道」「conflict_with」「rule_target」是 ids／lanes 的索引；conflict_with、
@@ -45,7 +46,8 @@ meta.json（live.jsonl.gz 不用）。輸出檔名要符合 replay_live_YYYYMMDD
 - sim_time 每 0.1 秒一步且連續（實測沒有缺步），frames[k] 就是 sim_time = t0 + 0.1k 那一步的所有車
 - stats：截至該格（含）最近 1000 筆的 T2+T3、T3 中位數；rate_hz 用 ts_recv 算錄製當時最近 5 秒每秒筆數
   （跟 server.py 相同定義；因 sender 跟不上真實速度，這是「實際每秒處理筆數」不是「每 0.1 秒模擬步」）
-- alerts：照 server.py Aggregator.ingest 的規則重算：等級 = max(risk_pred, risk_rule, 0)；
+- alerts_model／alerts_max：照 server.py Aggregator.ingest 的規則重算，兩份只差等級怎麼算：
+  alerts_model 等級 = max(risk_pred, 0)（純模型，面板預設）；alerts_max 等級 = max(risk_pred, risk_rule, 0)；
   同一台車等級升高（或第一次出現就 >= 1）才記一筆；超過 5 秒（ts_recv）沒看到的車視為離開（VEHICLE_TTL_S）。
   ts 用該筆的 ts_recv（面板時間欄顯示原始錄製時間）
 - 四捨五入：座標、速度、heading、距離 0.1；TTC 0.01；毫秒 3 位
@@ -77,6 +79,14 @@ def level(rec: dict[str, Any]) -> int:
     return max(int(rec.get("risk_pred") or 0), int(rec.get("risk_rule") or 0), 0)
 
 
+def level_model(rec: dict[str, Any]) -> int:
+    """與 server.py _level_model 相同：只看模型（-1＝模型還沒輸出，當 0）。"""
+    return max(int(rec.get("risk_pred") or 0), 0)
+
+
+LEVEL_FUNCS = {"model": level_model, "max": level}   # 同 server.py
+
+
 def _r(v: Any, nd: int) -> Any:
     return None if v is None else round(float(v), nd)
 
@@ -105,8 +115,31 @@ def step_index(sim_time: float, t0: float) -> int:
     return int(round((sim_time - t0) / STEP))
 
 
-def build_node(node: str, recs: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """回傳 (nodes[node] 的內容, 這個路口的警示清單)。recs 需依 seq 排序。"""
+def build_alerts(node: str, recs: list[dict[str, Any]], t0: float, level_fn) -> list[dict[str, Any]]:
+    """照 server.py 的規則算一份警示清單（等級由 level_fn 決定）。recs 需依 seq 排序。"""
+    alerts: list[dict[str, Any]] = []
+    prev: dict[str, tuple[int, float]] = {}      # 車號 → (上次等級, 上次 ts_recv)
+    for r in recs:
+        vid = str(r["vehicle_id"])
+        lvl = level_fn(r)
+        p = prev.get(vid)
+        if p is not None and r["ts_recv"] - p[1] > VEHICLE_TTL_S:
+            p = None                              # 太久沒看到＝已離開，server 會 prune 掉
+        if lvl >= 1 and (p is None or lvl > p[0]):
+            alerts.append({
+                "node": node, "t": round(r["sim_time"] - t0, 1), "ts": round(r["ts_recv"], 3),
+                "seq": r["seq"], "vehicle_id": r["vehicle_id"], "level": lvl,
+                "risk_pred": r.get("risk_pred"), "risk_rule": r.get("risk_rule"),
+                "conflict_with": r.get("conflict_with"), "rule_target": r.get("rule_target"),
+                "ttc_now": _r(r.get("ttc_now"), 2), "rel_dist": _r(r.get("rel_dist"), 1),
+                "t3_infer_ms": _r(r.get("t3_infer_ms"), 3),
+            })
+        prev[vid] = (lvl, r["ts_recv"])
+    return alerts
+
+
+def build_node(node: str, recs: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
+    """回傳 (nodes[node] 的內容, {"model": 警示清單, "max": 警示清單})。"""
     recs = sorted(recs, key=lambda r: r["seq"])
     # 頭尾兩步通常不完整（錄製在某一步送到一半時開始／結束，例如 A 第一步只有 2 台、第二步 28 台），去掉
     lo, hi = min(r["sim_time"] for r in recs), max(r["sim_time"] for r in recs)
@@ -167,25 +200,8 @@ def build_node(node: str, recs: list[dict[str, Any]]) -> tuple[dict[str, Any], l
                      rate]
         stats.append(prev_stat)
 
-    # 警示：照 server.py 的規則
-    alerts: list[dict[str, Any]] = []
-    prev: dict[str, tuple[int, float]] = {}      # 車號 → (上次等級, 上次 ts_recv)
-    for r in recs:
-        vid = str(r["vehicle_id"])
-        lvl = level(r)
-        p = prev.get(vid)
-        if p is not None and r["ts_recv"] - p[1] > VEHICLE_TTL_S:
-            p = None                              # 太久沒看到＝已離開，server 會 prune 掉
-        if lvl >= 1 and (p is None or lvl > p[0]):
-            alerts.append({
-                "node": node, "t": round(r["sim_time"] - t0, 1), "ts": round(r["ts_recv"], 3),
-                "seq": r["seq"], "vehicle_id": r["vehicle_id"], "level": lvl,
-                "risk_pred": r.get("risk_pred"), "risk_rule": r.get("risk_rule"),
-                "conflict_with": r.get("conflict_with"), "rule_target": r.get("rule_target"),
-                "ttc_now": _r(r.get("ttc_now"), 2), "rel_dist": _r(r.get("rel_dist"), 1),
-                "t3_infer_ms": _r(r.get("t3_infer_ms"), 3),
-            })
-        prev[vid] = (lvl, r["ts_recv"])
+    # 警示：照 server.py 的規則，兩份
+    alerts = {k: build_alerts(node, recs, t0, f) for k, f in LEVEL_FUNCS.items()}
 
     last = recs[-1]
     out = {
@@ -210,14 +226,16 @@ def fmt_taipei(ts: float, fmt: str = "%Y-%m-%d %H:%M") -> str:
 def build(rec_dir: Path) -> dict[str, Any]:
     meta_in = json.loads((rec_dir / "meta.json").read_text(encoding="utf-8"))
     nodes: dict[str, Any] = {}
-    alerts: list[dict[str, Any]] = []
+    alerts: dict[str, list[dict[str, Any]]] = {k: [] for k in LEVEL_FUNCS}
     for n in ("a", "b"):
         recs = read_records(rec_dir / f"recent_{n}.jsonl.gz")
         if not recs:
             continue
         nodes[n.upper()], al = build_node(n.upper(), recs)
-        alerts.extend(al)
-    alerts.sort(key=lambda a: (a["t"], a["ts"]))
+        for k in alerts:
+            alerts[k].extend(al[k])
+    for lst in alerts.values():
+        lst.sort(key=lambda a: (a["t"], a["ts"]))
 
     started, ended = meta_in.get("started_at"), meta_in.get("ended_at")
     start_s = fmt_taipei(started) if started else "?"
@@ -225,7 +243,7 @@ def build(rec_dir: Path) -> dict[str, Any]:
     counts = "、".join(f"{k} {v['records']:,} 筆（sim_time {v['t0']}～{round(v['t0'] + v['duration'], 1)}）"
                       for k, v in nodes.items())
     return {
-        "version": 1,
+        "version": 2,
         "meta": {
             "start": start_s,
             "end": end_s,
@@ -241,7 +259,8 @@ def build(rec_dir: Path) -> dict[str, Any]:
         "fields": FIELDS,
         "stat_fields": STAT_FIELDS,
         "nodes": nodes,
-        "alerts": alerts,
+        "alerts_model": alerts["model"],
+        "alerts_max": alerts["max"],
     }
 
 
@@ -257,7 +276,8 @@ def main(argv: Iterable[str] | None = None) -> None:
     print(f"寫入 {args.output}（{size / 1e6:.2f} MB）")
     for k, v in data["nodes"].items():
         print(f"  {k}: {v['records']} 筆、{len(v['frames'])} 格（0～{v['duration']} s）、"
-              f"{len(v['ids'])} 台車、警示 {sum(1 for a in data['alerts'] if a['node'] == k)} 筆")
+              f"{len(v['ids'])} 台車、警示 純模型 {sum(1 for a in data['alerts_model'] if a['node'] == k)} 筆／"
+              f"AI＋TTC 規則 {sum(1 for a in data['alerts_max'] if a['node'] == k)} 筆")
 
 
 if __name__ == "__main__":

@@ -78,20 +78,28 @@ try:
     check("錄製 < 1 秒時每秒筆數為 null", A["stats"][0][3] is None)
 
     print("\n[make_replay] 警示（同 server.py 規則）")
-    al = [(x["node"], x["vehicle_id"], x["level"], x["t"]) for x in d["alerts"]]
+    check("version 2、有 alerts_model／alerts_max、沒有舊的 alerts", d["version"] == 2
+          and "alerts_model" in d and "alerts_max" in d and "alerts" not in d)
+    al = [(x["node"], x["vehicle_id"], x["level"], x["t"]) for x in d["alerts_max"]]
     check("A：c2 第一次就 1 記一筆、c1 升到 1、升到 2 各記一筆",
           [x for x in al if x[0] == "A"] == [("A", "c2", 1, 0.0), ("A", "c1", 1, 0.1), ("A", "c1", 2, 0.2)],
           str(al))
     check("B：超過 5 秒沒看到 → 視為新車再記一筆",
           [x for x in al if x[0] == "B"] == [("B", "b1", 1, 0.0), ("B", "b1", 1, 0.1)], str(al))
-    check("警示依回放時間排序", [x["t"] for x in d["alerts"]] == sorted(x["t"] for x in d["alerts"]))
-    check("警示 ts 是 ts_recv", d["alerts"][0]["ts"] >= 1000.0)
+    alm = [(x["node"], x["vehicle_id"], x["level"], x["t"]) for x in d["alerts_model"]]
+    check("純模型：A 只有 c2（c1 的等級是規則給的，不算）",
+          [x for x in alm if x[0] == "A"] == [("A", "c2", 1, 0.0)], str(alm))
+    check("純模型：B 的 b1 是模型給的，跟 max 一樣兩筆",
+          [x for x in alm if x[0] == "B"] == [("B", "b1", 1, 0.0), ("B", "b1", 1, 0.1)], str(alm))
+    for k in ("alerts_model", "alerts_max"):
+        check(f"{k} 依回放時間排序", [x["t"] for x in d[k]] == sorted(x["t"] for x in d[k]))
+    check("警示 ts 是 ts_recv", d["alerts_max"][0]["ts"] >= 1000.0)
     check("meta 台北時間", d["meta"]["start"] == "2026-11-26 23:55" and d["meta"]["end"] == "00:05",
           str(d["meta"]))
 
     out = tmp / "replay_live_20990101.json"
     M.main([str(tmp), "-o", str(out)])
-    check("CLI 寫出 JSON", json.loads(out.read_text(encoding="utf-8"))["version"] == 1)
+    check("CLI 寫出 JSON", json.loads(out.read_text(encoding="utf-8"))["version"] == 2)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

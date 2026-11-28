@@ -62,6 +62,24 @@ check("同等級不重複記警示", len(agg.alerts) == 1, str(len(agg.alerts)))
 agg.ingest("A", resp([rec(5, "v1", risk_pred=1, risk_rule=2)]), now=now + 1.5)
 check("規則升到危險 → 再記一筆（模型與規則取高者）", len(agg.alerts) == 2 and agg.alerts[0]["level"] == 2)
 check("警示帶 conflict_with 與位置", agg.alerts[0]["conflict_with"] == "lead" and agg.alerts[0]["x"] == 5.0)
+check("兩份警示（#4a）：純模型清單只有 v1 注意一筆（規則升到危險不算）",
+      [(x["vehicle_id"], x["level"]) for x in agg.alerts_model] == [("v1", 1)],
+      str([(x["vehicle_id"], x["level"]) for x in agg.alerts_model]))
+check("alerts 是 alerts_max 的別名", agg.alerts is agg.alerts_max)
+check("車輛帶 level_model／level_max（level＝max）",
+      agg.vehicles[("A", "v1")]["level_model"] == 1 and agg.vehicles[("A", "v1")]["level_max"] == 2
+      and agg.vehicles[("A", "v1")]["level"] == 2)
+agg.ingest("A", resp([rec(6, "v1", risk_pred=2, risk_rule=2)]), now=now + 1.6)
+check("模型也升到危險 → 只有純模型清單多一筆（max 已是 2）",
+      len(agg.alerts_model) == 2 and agg.alerts_model[0]["level"] == 2 and len(agg.alerts_max) == 2)
+agg.ingest("A", resp([rec(7, "v3", risk_pred=-1, risk_rule=1)]), now=now + 1.7)
+check("risk_pred=-1 當 0：純模型不記，max 記一筆",
+      len(agg.alerts_model) == 2 and len(agg.alerts_max) == 3 and agg.vehicles[("A", "v3")]["level_model"] == 0)
+cnt = agg.live(now=now + 1.8)["nodes"]["A"]["alert_counts"]
+check("累計告警次數：model 注意 1 危險 1、max 注意 2 危險 1",
+      cnt == {"model": {"caution": 1, "danger": 1}, "max": {"caution": 2, "danger": 1}}, str(cnt))
+check("B 路口累計 0", agg.live(now=now + 1.8)["nodes"]["B"]["alert_counts"]
+      == {"model": {"caution": 0, "danger": 0}, "max": {"caution": 0, "danger": 0}})
 agg.ingest("A", resp([rec(20, "v1")], gap=14), now=now + 2.0)
 check("之後的 gap 累計（漏 14 筆）", st.gap_total == 14, str(st.gap_total))
 agg.ingest("A", resp([rec(1, "v9")], started=200.0), now=now + 2.5)
@@ -76,6 +94,9 @@ check("/api/live：A ok、B 有錯誤訊息", live["nodes"]["A"]["ok"] and not l
 check("/api/live：MEC 處理時間中位數 = T2+T3", live["nodes"]["A"]["median_mec_ms"] == 0.4,
       str(live["nodes"]["A"]["median_mec_ms"]))
 check("/api/live：危險的車排前面", live["vehicles"][0]["level"] >= live["vehicles"][-1]["level"])
+check("/api/live：alerts_model、alerts_max、alerts（＝alerts_max）都有",
+      len(live["alerts_model"]) == 2 and len(live["alerts_max"]) == 3 and live["alerts"] == live["alerts_max"])
+check("/api/live：車輛有 level_model、level_max", all("level_model" in v and "level_max" in v for v in live["vehicles"]))
 live = agg.live(now=now + 3.0 + D.VEHICLE_TTL_S + 0.1)
 check(f"{D.VEHICLE_TTL_S:.0f} 秒沒更新的車從畫面移除", live["vehicles"] == [], str(live["vehicles"]))
 
