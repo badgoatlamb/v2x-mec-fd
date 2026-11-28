@@ -184,6 +184,68 @@ with TestClient(D.app) as c:
     check("其他名稱仍 404", all(v == 404 for v in codes.values()), str(codes))
 
 
+print("\n[dash] 代轉 sender 控制服務 /api/sender/...（#23）")
+import httpx                                          # noqa: E402
+seen = []
+
+
+def _sender_handler(request: httpx.Request) -> httpx.Response:
+    seen.append((request.method, str(request.url), request.headers.get("x-token")))
+    if request.headers.get("x-token") != "tok-abc":
+        return httpx.Response(401, json={"detail": "權杖錯誤或未設定"})
+    if request.url.path == "/status":
+        return httpx.Response(200, json={"preset": None, "running": False, "manual": []})
+    if request.url.path.startswith("/start/"):
+        return httpx.Response(200, json={"preset": request.url.path.rsplit("/", 1)[1], "running": True})
+    if request.url.path == "/stop":
+        return httpx.Response(200, json={"preset": None, "running": False})
+    return httpx.Response(404, json={"detail": "?"})
+
+
+orig_transport = D._sender_transport
+os.environ.pop("SENDER_CTL_TOKEN", None)
+with TestClient(D.app) as c:
+    r = c.get("/api/sender/status")
+    check("沒設權杖 → 503 且說明", r.status_code == 503 and "SENDER_CTL_TOKEN" in r.json()["detail"], r.text)
+    os.environ["SENDER_CTL_TOKEN"] = "tok-abc"
+    D._sender_transport = httpx.MockTransport(_sender_handler)
+    r = c.get("/api/sender/status")
+    check("status 代轉 200", r.status_code == 200 and r.json()["running"] is False, r.text)
+    check("有帶 X-Token、打到 VM2 5020", seen and seen[-1] == ("GET", "http://192.168.113.132:5020/status", "tok-abc"),
+          str(seen[-1:]))
+    for pid in ("live03", "live10", "replay"):
+        r = c.post(f"/api/sender/start/{pid}")
+        check(f"start {pid} 代轉", r.status_code == 200 and r.json()["preset"] == pid
+              and seen[-1][:2] == ("POST", f"http://192.168.113.132:5020/start/{pid}"), r.text)
+    n = len(seen)
+    for bad in ("live3", "replay2", "live03x", "..%2Fstop", "LIVE03", "rm%20-rf"):
+        r = c.post(f"/api/sender/start/{bad}")
+        check(f"白名單外 {bad!r} → 404", r.status_code == 404, str(r.status_code))
+    check("白名單外的 id 沒有被轉出去", len(seen) == n, str(seen[n:]))
+    check("GET start 不允許", c.get("/api/sender/start/live03").status_code == 405)
+    r = c.post("/api/sender/stop")
+    check("stop 代轉", r.status_code == 200 and seen[-1][:2] == ("POST", "http://192.168.113.132:5020/stop"), r.text)
+    os.environ["SENDER_CTL_TOKEN"] = "wrong"
+    r = c.get("/api/sender/status")
+    check("VM2 回 401 → 502 權杖不符", r.status_code == 502 and "權杖" in r.json()["detail"], r.text)
+    os.environ["SENDER_CTL_TOKEN"] = "tok-abc"
+
+    def _down(request):
+        raise httpx.ConnectError("Connection refused", request=request)
+    D._sender_transport = httpx.MockTransport(_down)
+    r = c.post("/api/sender/start/live03")
+    check("VM2 連不上 → 502「連不上」", r.status_code == 502 and "連不上" in r.json()["detail"], r.text)
+
+    def _slow(request):
+        raise httpx.ReadTimeout("timed out", request=request)
+    D._sender_transport = httpx.MockTransport(_slow)
+    r = c.get("/api/sender/status")
+    check("逾時 → 502「沒有回應」", r.status_code == 502 and "沒有回應" in r.json()["detail"], r.text)
+    check("sender 控制壞掉不影響 /api/live", c.get("/api/live").status_code == 200)
+    check("逾時設定：status 2 秒、stop 15 秒", D.SENDER_TIMEOUT["status"] == 2.0 and D.SENDER_TIMEOUT["stop"] == 15.0)
+D._sender_transport = orig_transport
+os.environ.pop("SENDER_CTL_TOKEN", None)
+
 print("\n[dash] 接真正的 MEC App /recent")
 from mec_app import config                         # noqa: E402
 import mec_app.app as A                            # noqa: E402

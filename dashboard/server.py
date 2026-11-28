@@ -11,6 +11,9 @@
                                                                     ├ GET /data.json  「歷史資料」模式的靜態檔
                                                                     ├ GET /replay_live_YYYYMMDD.json  歷史回放檔
                                                                     ├ GET /replay_fdcompare_a.json    協同對照回放檔
+                                                                    ├ GET  /api/sender/status      ┐ 代轉 VM2 sender-ctl
+                                                                    ├ POST /api/sender/start/{id}  │（192.168.113.132:5020，
+                                                                    ├ POST /api/sender/stop        ┘  #23 網頁控制 sender）
                                                                     └ GET /healthz
     瀏覽器 → Kong /mec/dash/… →（strip_path）→ 本服務收到 /…
 
@@ -36,6 +39,8 @@
     DASH_UPSTREAM   上游網址樣板，預設 http://172.16.6.100/mec/v2x/{node}（經 Kong）
     DASH_NODES      路口清單，預設 a,b
     DASH_POLL_S     輪詢間隔秒數，預設 0.5；設 0 = 不輪詢（測試用）
+    SENDER_CTL_URL    VM2 sender 控制服務，預設 http://192.168.113.132:5020（#23）
+    SENDER_CTL_TOKEN  sender 控制服務的權杖（systemd drop-in 從 /etc/v2x/sender_ctl.env 讀；不進 git）
 """
 from __future__ import annotations
 
@@ -53,7 +58,7 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 log = logging.getLogger("mec_dash")
 logging.basicConfig(level=os.environ.get("DASH_LOG_LEVEL", "INFO"),
@@ -354,6 +359,54 @@ async def static_json(name: str) -> FileResponse:
             raise HTTPException(404)
         return FileResponse(path, headers={"Cache-Control": "no-cache"})
     raise HTTPException(404)
+
+
+# ---- 網頁控制 sender（待處理 #23，11/28）：代轉給 VM2 的 sender-ctl（ue/sender_ctl.py）----
+#   面板 → Kong /mec/dash → 本服務 /api/sender/... → http://192.168.113.132:5020/...（帶 X-Token）
+#   只有固定預設（白名單），不能從網頁給任意指令或參數。VM2 連不到 → 502，不影響 /api/live
+SENDER_CTL_URL = os.environ.get("SENDER_CTL_URL", "http://192.168.113.132:5020").rstrip("/")
+_SENDER_PRESET = re.compile(r"live03|live10|replay")
+SENDER_TIMEOUT = {"status": 2.0, "stop": 15.0, "start": 20.0}   # start＝先停舊的（最多約 13 秒）＋啟動檢查 2 秒
+_sender_transport: httpx.AsyncBaseTransport | None = None      # 測試時換成 httpx.MockTransport
+
+
+async def _sender_call(method: str, path: str, kind: str) -> JSONResponse:
+    token = os.environ.get("SENDER_CTL_TOKEN", "")
+    if not token:
+        return JSONResponse({"detail": "sender 控制服務未設定（mec-dash 沒有 SENDER_CTL_TOKEN）"}, status_code=503)
+    try:
+        async with httpx.AsyncClient(timeout=SENDER_TIMEOUT[kind], transport=_sender_transport) as client:
+            r = await client.request(method, SENDER_CTL_URL + path, headers={"X-Token": token})
+    except httpx.TimeoutException as e:
+        return JSONResponse({"detail": f"sender 控制服務沒有回應（逾時 {SENDER_TIMEOUT[kind]:g} 秒）：{type(e).__name__}"},
+                            status_code=502)
+    except httpx.HTTPError as e:
+        return JSONResponse({"detail": f"sender 控制服務連不上：{type(e).__name__}: {e}"[:300]}, status_code=502)
+    if r.status_code == 401:
+        return JSONResponse({"detail": "sender 控制服務拒絕：權杖不符（檢查兩台的 /etc/v2x/sender_ctl.env）"},
+                            status_code=502)
+    try:
+        body = r.json()
+    except ValueError:
+        return JSONResponse({"detail": f"sender 控制服務回應不是 JSON（HTTP {r.status_code}）"}, status_code=502)
+    return JSONResponse(body, status_code=r.status_code, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/sender/status")
+async def api_sender_status() -> JSONResponse:
+    return await _sender_call("GET", "/status", "status")
+
+
+@app.post("/api/sender/start/{preset_id}")
+async def api_sender_start(preset_id: str) -> JSONResponse:
+    if not _SENDER_PRESET.fullmatch(preset_id):
+        raise HTTPException(404, "沒有這個預設")
+    return await _sender_call("POST", f"/start/{preset_id}", "start")
+
+
+@app.post("/api/sender/stop")
+async def api_sender_stop() -> JSONResponse:
+    return await _sender_call("POST", "/stop", "stop")
 
 
 @app.get("/healthz")
