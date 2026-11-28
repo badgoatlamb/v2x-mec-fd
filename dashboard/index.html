@@ -317,6 +317,31 @@
     #sender-manual { color: #fbbf24; }
     #sender-hint { color: #fde68a; }
 
+    /* 即時／歷史回放：判斷依據切換與「AI 風險告警」卡片（#4a，11/28） */
+    #basis-controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+      margin: 0 0 12px; font-size: 15px; color: #e0f2fe;
+    }
+    #basis-controls button {
+      padding: 7px 14px; border: 1px solid #38bdf8; border-radius: 8px;
+      background: #172b46; color: #e0f2fe; font-size: 15px; font-weight: bold; cursor: pointer;
+    }
+    #basis-controls button.active { background: #0369a1; border-color: #7dd3fc; color: white; }
+    #basis-note { font-size: 13px; color: #a9bdd5; }
+    .risk-card {
+      background: #101c30; border: 1px solid #30435d; border-radius: 10px;
+      padding: 10px 12px; margin-top: 10px;
+    }
+    .risk-card:empty { display: none; }
+    .risk-card h4 { margin: 0 0 8px; font-size: 15px; color: #e0f2fe; }
+    .risk-card .rc-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .risk-card .rc-m { background: #152238; border-left: 4px solid; border-radius: 6px; padding: 6px 10px; }
+    .risk-card .rc-m small { display: block; font-size: 12px; color: #a9bdd5; }
+    .risk-card .rc-m strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+    .risk-card .rc-now { margin-top: 8px; font-size: 14px; color: #cfe0f5; font-variant-numeric: tabular-nums; }
+    .risk-card .rc-now b { font-size: 16px; }
+    .risk-card .rc-src { margin-top: 4px; font-size: 12px; color: #7b8ca3; }
+
     /* 歷史回放模式（11/27）：沿用即時模式的俯視圖，多一條播放控制列 */
     #playback-controls {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
@@ -398,6 +423,13 @@
       VM1 匯聚服務每 0.5 秒向兩個路口的 MEC App 拉取最新推論結果（/api/live）。
       車輛位置為 SUMO 座標，畫面顯示路口中心 ±100 m；滑鼠移到車上可看細節。
     </p>
+    <!-- 即時與歷史回放（協同對照除外）：判斷依據切換（#4a，11/28；預設 AI 模型，記在 localStorage） -->
+    <div id="basis-controls" role="group" aria-label="判斷依據">
+      <span>判斷依據：</span>
+      <button type="button" data-basis="model" title="顏色、警示表、告警卡片只看模型 risk_pred（教授設計；TTC 規則是對照組）">AI 模型</button>
+      <button type="button" data-basis="max" title="模型與 TTC 規則取較高者（11/24 匯聚服務原本的做法）">AI＋TTC 規則</button>
+      <span id="basis-note"></span>
+    </div>
     <!-- 即時模式才顯示（#23，11/28）：用按鈕在 VM2 啟動／停止 A、B 兩個 sender（只有固定預設） -->
     <div id="sender-controls" style="display:none;">
       <div class="sender-btns" role="group" aria-label="控制 VM2 的 sender">
@@ -443,12 +475,14 @@
         <svg id="live-map-a" class="live-map" viewBox="100 100 200 200"
              role="img" aria-label="路口 A 即時俯視圖"></svg>
         <div id="live-stats-a" class="live-stats"></div>
+        <div id="risk-card-a" class="risk-card"></div>
       </div>
       <div class="live-node" id="live-node-b">
         <h3>路口 B｜無號誌 T 字路口</h3>
         <svg id="live-map-b" class="live-map" viewBox="100 100 200 200"
              role="img" aria-label="路口 B 即時俯視圖"></svg>
         <div id="live-stats-b" class="live-stats"></div>
+        <div id="risk-card-b" class="risk-card"></div>
       </div>
       <!-- 協同對照：取代路口 B 的位置（11/28） -->
       <div id="fd-side" class="fd-side" style="display:none;">
@@ -484,8 +518,9 @@
       <span><i style="background:#facc15"></i>注意</span>
       <span><i style="background:#f87171"></i>危險</span>
       <span><i class="ln" style="border-color:#f87171"></i>衝突對象 conflict_with（顏色跟等級）</span>
-      <span><i class="ln" style="border-color:#9aa9ba; border-top-style:dashed"></i>同車道前車 rule_target</span>
+      <span id="legend-rule"><i class="ln" style="border-color:#9aa9ba; border-top-style:dashed"></i>同車道前車 rule_target（TTC 規則）</span>
       <span>連線只在注意／危險時畫</span>
+      <span id="legend-basis" style="color:#e0f2fe; font-weight:bold;"></span>
     </div>
 
     <h3 id="live-alerts-title" style="margin:0 0 10px; font-size:16px;">最近警示（即時）</h3>
@@ -978,6 +1013,30 @@ const LIVE_VIEW = { x0: 100, y0: 100, size: 200 };   // SUMO 座標 100–300 m�
 const LIVE_LEVEL_COLOR = { 0: "#4ade80", 1: "#facc15", 2: "#f87171" };
 const LIVE_LEVEL_NAME = { 0: "安全", 1: "注意", 2: "危險" };
 
+// ===== 判斷依據（#4a，11/28）=====
+// model＝AI 模型（預設，教授設計：等級只看 risk_pred，-1 當 0）；
+// max＝AI＋TTC 規則（11/24 匯聚服務原本的做法：模型與規則取高者，畫規則的同車道前車虛線）。
+// 協同對照本來就是純模型，不受這個切換影響。
+const RISK_BASIS_KEY = "v2xRiskBasis";
+const RISK_BASIS_TEXT = {
+  model: { card: "AI 風險告警（純模型）", legend: "純模型判斷（TTC 規則僅作對照）",
+           note: "顏色、警示表、告警卡片只看 AI 模型；滑鼠提示仍列出規則的結果作對照" },
+  max: { card: "風險告警（AI＋TTC 規則）", legend: "AI＋TTC 規則（兩者取較高等級）",
+         note: "模型與 TTC 規則取較高等級（虛線＝規則看的同車道前車）" }
+};
+let riskBasis = "model";
+try {
+  if (localStorage.getItem(RISK_BASIS_KEY) === "max") riskBasis = "max";
+} catch (error) { /* 不能用 localStorage 就用預設 */ }
+
+const levelModel = v => Math.max(v.risk_pred ?? 0, 0);
+const levelMax = v => Math.max(v.risk_pred ?? 0, v.risk_rule ?? 0, 0);   // 同 server.py _level
+
+// 依目前判斷依據回傳等級（即時資料有 server 算好的 level_model／level_max，沒有就自己算）
+function basisLevel(v) {
+  return riskBasis === "model" ? (v.level_model ?? levelModel(v)) : (v.level_max ?? levelMax(v));
+}
+
 // 路口幾何：取自 sumo/intersection_{a,b}/*.net.xml（中心 200,200；SUMO y 往北為正）
 // roads／junction 為矩形 [x1, y1, x2, y2]；線段為 [[x1, y1], [x2, y2]]
 const LIVE_GEOMETRY = {
@@ -1102,7 +1161,8 @@ function renderLiveMap(node, vehicles) {
 
   for (const v of placed) {
     if (!(v.level >= 1)) continue;
-    const ahead = v.rule_target == null ? null : byId.get(String(v.rule_target));
+    // 純模型：不畫 TTC 規則的同車道前車虛線（協同對照的 rule_target 一律是 null）
+    const ahead = v.rule_target == null || riskBasis === "model" ? null : byId.get(String(v.rule_target));
     if (ahead) {
       liveSegment([[v.x, v.y], [ahead.x, ahead.y]], {
         stroke: "#9aa9ba", "stroke-width": 0.6, "stroke-dasharray": "1.5 1"
@@ -1274,16 +1334,87 @@ function renderLiveAlerts(alerts, emptyText) {
   box.replaceChildren(table);
 }
 
+// 「AI 風險告警」卡片（#4a）：累計告警次數（目前那份警示清單）＋此刻車數；counts＝{caution, danger}
+function renderRiskCard(node, counts, vehicles, sourceText) {
+  const box = document.getElementById("risk-card-" + node.toLowerCase());
+  const now = [0, 0, 0];
+  for (const v of vehicles) now[v.level >= 2 ? 2 : v.level === 1 ? 1 : 0] += 1;
+  const num = n => (typeof n === "number" ? n.toLocaleString() : "—");
+
+  const h4 = document.createElement("h4");
+  h4.textContent = `${RISK_BASIS_TEXT[riskBasis].card}｜路口 ${node}`;
+  const row = document.createElement("div");
+  row.className = "rc-row";
+  for (const [label, n, color] of [["累計｜注意", counts?.caution, LIVE_LEVEL_COLOR[1]],
+                                   ["累計｜危險", counts?.danger, LIVE_LEVEL_COLOR[2]]]) {
+    const m = document.createElement("div");
+    m.className = "rc-m";
+    m.style.borderLeftColor = color;
+    const small = document.createElement("small");
+    small.textContent = label;
+    const strong = document.createElement("strong");
+    strong.style.color = color;
+    strong.textContent = typeof n === "number" ? num(n) + " 次" : "—";
+    m.append(small, strong);
+    row.appendChild(m);
+  }
+  const nowLine = document.createElement("div");
+  nowLine.className = "rc-now";
+  nowLine.append("此刻車數：");
+  [0, 1, 2].forEach((lv, i) => {
+    const b = document.createElement("b");
+    b.style.color = LIVE_LEVEL_COLOR[lv];
+    b.textContent = `${LIVE_LEVEL_NAME[lv]} ${now[lv]}`;
+    nowLine.append(...(i ? ["　"] : []), b, " 台");
+  });
+  const src = document.createElement("div");
+  src.className = "rc-src";
+  src.textContent = sourceText;
+  box.replaceChildren(h4, row, nowLine, src);
+}
+
+function renderBasisControls() {
+  for (const button of document.querySelectorAll("#basis-controls button")) {
+    const active = button.dataset.basis === riskBasis;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  document.getElementById("basis-note").textContent = RISK_BASIS_TEXT[riskBasis].note;
+  document.getElementById("legend-rule").style.display = riskBasis === "model" ? "none" : "";
+  document.getElementById("legend-basis").textContent = RISK_BASIS_TEXT[riskBasis].legend;
+  const title = document.getElementById("live-alerts-title");
+  title.textContent = (title.dataset.base || "最近警示") +
+    (riskBasis === "model" ? "｜純模型" : "｜AI＋TTC 規則");
+}
+
+function setRiskBasis(basis) {
+  if (!RISK_BASIS_TEXT[basis] || basis === riskBasis) return;
+  riskBasis = basis;
+  try { localStorage.setItem(RISK_BASIS_KEY, basis); } catch (error) { /* 忽略 */ }
+  renderBasisControls();
+  if (dashboardMode === "live" && lastLiveData) renderLive(lastLiveData);
+  if (dashboardMode === "playback") renderPlayback(true);
+}
+
+let lastLiveData = null;          // 切換判斷依據時不用等下一次輪詢就能重畫
+
 function renderLive(data) {
-  const vehicles = Array.isArray(data.vehicles) ? data.vehicles : [];
+  lastLiveData = data;
+  const vehicles = (Array.isArray(data.vehicles) ? data.vehicles : [])
+    .map(v => ({ ...v, level: basisLevel(v) }));
 
   for (const node of ["A", "B"]) {
     const mine = vehicles.filter(v => v.node === node);
     const offMap = renderLiveMap(node, mine);
     renderLiveStats(node, data.nodes?.[node], offMap);
+    renderRiskCard(node, data.nodes?.[node]?.alert_counts?.[riskBasis], mine,
+                   "累計＝匯聚服務啟動以來（重啟會清空）；此刻＝畫面上這一刻的車");
   }
 
-  renderLiveAlerts(data.alerts);
+  // 舊版匯聚服務只有 alerts（＝max）
+  renderLiveAlerts(data["alerts_" + riskBasis] ?? (riskBasis === "max" ? data.alerts : []),
+                   data["alerts_" + riskBasis] || riskBasis === "max"
+                     ? undefined : "匯聚服務是舊版，沒有純模型警示清單");
 
   const status = document.getElementById("live-status");
   const updated = Date.parse(data.updated_at);
@@ -1360,17 +1491,35 @@ async function loadPlaybackFile(file) {
   const response = await fetch(file, { cache: "no-cache" });
   if (!response.ok) throw new Error(`${file}：HTTP ${response.status}`);
   const data = await response.json();
-  if (data.version !== 1) throw new Error(`${file}：不認得的格式版本 ${data.version}`);
   if (data.kind === "fd_compare") {             // 協同對照（make_fd_compare.py，11/28）
+    if (data.version !== 1) throw new Error(`${file}：不認得的格式版本 ${data.version}`);
     data._col = Object.fromEntries(data.fields.map((name, i) => [name, i]));
     playbackCache.set(file, data);
     return data;
   }
+  // version 2（#4a）：alerts_model／alerts_max 兩份；version 1 只有一份 alerts，當 max
+  if (data.version !== 1 && data.version !== 2) throw new Error(`${file}：不認得的格式版本 ${data.version}`);
+  const lists = data.version === 1
+    ? { model: null, max: data.alerts }
+    : { model: data.alerts_model, max: data.alerts_max };
   const col = Object.fromEntries(data.fields.map((name, i) => [name, i]));
   const scol = Object.fromEntries(data.stat_fields.map((name, i) => [name, i]));
   data._col = col;
   data._scol = scol;
-  data._alertSteps = data.alerts.map(a => Math.round(a.t * 10));   // 已依 t 排序
+  // 每份清單：警示、各筆的格數（已依 t 排序）、前 i 筆每個路口的注意／危險累計（告警卡片用）
+  data._al = {};
+  for (const [key, list] of Object.entries(lists)) {
+    if (!list) { data._al[key] = null; continue; }
+    const prefix = [];
+    const run = {};
+    for (const node of Object.keys(data.nodes)) run[node] = { caution: 0, danger: 0 };
+    prefix.push(structuredClone(run));
+    for (const a of list) {
+      if (run[a.node]) run[a.node][a.level >= 2 ? "danger" : "caution"] += 1;
+      prefix.push(structuredClone(run));
+    }
+    data._al[key] = { list, steps: list.map(a => Math.round(a.t * 10)), prefix };
+  }
   playbackCache.set(file, data);
   return data;
 }
@@ -1394,7 +1543,7 @@ function playbackSnapshot(data, step) {
         x: row[c.x], y: row[c.y], heading: row[c.heading], speed: row[c.speed],
         lane_id: nd.lanes[row[c.lane]],
         risk_pred, risk_rule,
-        level: Math.max(risk_pred ?? 0, risk_rule ?? 0, 0),   // 同 server.py _level
+        level: riskBasis === "model" ? levelModel({ risk_pred }) : levelMax({ risk_pred, risk_rule }),
         conflict_with: ref(row[c.conflict_with]),
         rule_target: ref(row[c.rule_target]),
         rel_dist: row[c.rel_dist], ttc_now: row[c.ttc_now], t3_infer_ms: row[c.t3_infer_ms],
@@ -1414,16 +1563,18 @@ function playbackSnapshot(data, step) {
     };
   }
 
-  // 回放時間之前的警示：最新在上，最多 30 列
-  let hi = data._alertSteps.length;   // 第一個 > step 的位置
+  // 回放時間之前的警示（目前判斷依據那份）：最新在上，最多 30 列；counts＝到這一刻為止的累計
+  const al = data._al[riskBasis];
+  if (!al) return { nodes, vehicles, alerts: [], counts: null };
+  let hi = al.steps.length;   // 第一個 > step 的位置
   let lo = 0;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (data._alertSteps[mid] <= step) lo = mid + 1; else hi = mid;
+    if (al.steps[mid] <= step) lo = mid + 1; else hi = mid;
   }
-  const alerts = data.alerts.slice(Math.max(0, lo - 30), lo).reverse();
+  const alerts = al.list.slice(Math.max(0, lo - 30), lo).reverse();
 
-  return { nodes, vehicles, alerts };
+  return { nodes, vehicles, alerts, counts: al.prefix[lo] };
 }
 
 function playbackTimeText(snap) {
@@ -1448,8 +1599,12 @@ function renderPlayback(force = false) {
     const mine = snap.vehicles.filter(v => v.node === node);
     const offMap = renderLiveMap(node, mine);
     renderLiveStats(node, snap.nodes[node], offMap);
+    renderRiskCard(node, snap.counts?.[node], mine,
+                   "累計＝回放開始到目前回放時間為止；此刻＝畫面上這一刻的車");
   }
-  renderLiveAlerts(snap.alerts, "回放到目前為止還沒有注意或危險事件");
+  renderLiveAlerts(snap.alerts, snap.counts
+    ? "回放到目前為止還沒有注意或危險事件"
+    : "這個錄製檔是舊格式（version 1），沒有純模型警示清單；請用 make_replay.py 重新產生");
 
   const timeText = playbackTimeText(snap);
   document.getElementById("playback-time").textContent =
@@ -1528,7 +1683,8 @@ function jumpToNextDanger() {
   const data = playback.data;
   if (!data || data.kind === "fd_compare") return;
   const step = pbStep(playback.t);
-  const index = data.alerts.findIndex((a, i) => a.level === 2 && data._alertSteps[i] > step);
+  const al = data._al[riskBasis] ?? data._al.max;
+  const index = al.list.findIndex((a, i) => a.level === 2 && al.steps[i] > step);
   pausePlayback();
   if (index < 0) {
     const status = document.getElementById("live-status");
@@ -1536,7 +1692,7 @@ function jumpToNextDanger() {
     status.style.color = "#facc15";
     return;
   }
-  seekPlayback(data._alertSteps[index] / 10);
+  seekPlayback(al.steps[index] / 10);
 }
 
 async function initializePlayback(file) {
@@ -1662,6 +1818,9 @@ function setFdLayout(on) {
   document.getElementById("live-alerts-title").style.display = on ? "none" : "";
   document.getElementById("live-alerts").style.display = on ? "none" : "";
   document.getElementById("playback-next-danger").style.display = on ? "none" : "";
+  for (const id of ["basis-controls", "risk-card-a"]) {     // 協同對照本來就是純模型（#4a）
+    document.getElementById(id).style.display = on ? "none" : "";
+  }
   document.getElementById("live-title-a").textContent =
     on ? "路口 A｜號誌十字路口（放大到事件附近）" : "路口 A｜號誌十字路口";
   if (!on) {
@@ -2308,6 +2467,11 @@ document.getElementById("sender-stop").addEventListener("click", () => {
   senderAction("./api/sender/stop", "正在停止所有 sender…（最多約 13 秒）");
 });
 
+for (const button of document.querySelectorAll("#basis-controls button")) {
+  button.addEventListener("click", () => setRiskBasis(button.dataset.basis));
+}
+renderBasisControls();
+
 // 即時／回放共用 live-panel，切換時換標題與說明
 const LIVE_PANEL_TEXT = {
   live: {
@@ -2329,7 +2493,8 @@ function setLivePanelText(mode) {
   const text = LIVE_PANEL_TEXT[mode];
   document.getElementById("live-title").textContent = text.title;
   document.getElementById("live-desc").textContent = text.desc;
-  document.getElementById("live-alerts-title").textContent = text.alerts;
+  document.getElementById("live-alerts-title").dataset.base = text.alerts;
+  renderBasisControls();
   document.getElementById("playback-controls").style.display =
     mode === "playback" ? "" : "none";
   document.getElementById("sender-controls").style.display =
@@ -2338,13 +2503,16 @@ function setLivePanelText(mode) {
   for (const node of ["A", "B"]) {
     if (liveLayers[node]) liveLayers[node].replaceChildren();
     document.getElementById("live-stats-" + node.toLowerCase()).replaceChildren();
+    document.getElementById("risk-card-" + node.toLowerCase()).replaceChildren();
   }
+  lastLiveData = null;
   renderLiveAlerts([], "等待資料");
   playback.shownStep = -1;
   // 協同對照的版面只在回放模式且載入協同對照檔時；切去即時模式要還原
   if (mode !== "playback" || playback.data?.kind !== "fd_compare") {
     for (const id of ["fd-controls", "fd-side", "fd-caption"]) document.getElementById(id).style.display = "none";
-    for (const id of ["live-node-b", "live-legend", "live-alerts-title", "live-alerts", "playback-next-danger"]) {
+    for (const id of ["live-node-b", "live-legend", "live-alerts-title", "live-alerts", "playback-next-danger",
+                      "basis-controls", "risk-card-a"]) {
       document.getElementById(id).style.display = "";
     }
     document.getElementById("live-title-a").textContent = "路口 A｜號誌十字路口";
