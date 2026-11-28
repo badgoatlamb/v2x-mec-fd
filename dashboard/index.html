@@ -299,6 +299,24 @@
     .fd-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; color: #cfe0f5; }
     .fd-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
 
+    /* 即時模式：控制 VM2 sender 的按鈕列（#23，11/28） */
+    #sender-controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+      background: #101c30; border: 1px solid #30435d; border-radius: 10px;
+      padding: 12px 14px; margin: 0 0 12px;
+    }
+    #sender-controls .sender-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    #sender-controls button {
+      padding: 7px 12px; border: 1px solid #38bdf8; border-radius: 8px;
+      background: #172b46; color: #e0f2fe; font-size: 14px; cursor: pointer;
+    }
+    #sender-controls button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #sender-controls button.active { background: #0369a1; border-color: #7dd3fc; color: white; }
+    #sender-controls button.sender-stop { border-color: #f87171; }
+    #sender-status { color: #e0f2fe; font-variant-numeric: tabular-nums; }
+    #sender-manual { color: #fbbf24; }
+    #sender-hint { color: #fde68a; }
+
     /* 歷史回放模式（11/27）：沿用即時模式的俯視圖，多一條播放控制列 */
     #playback-controls {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
@@ -380,6 +398,18 @@
       VM1 匯聚服務每 0.5 秒向兩個路口的 MEC App 拉取最新推論結果（/api/live）。
       車輛位置為 SUMO 座標，畫面顯示路口中心 ±100 m；滑鼠移到車上可看細節。
     </p>
+    <!-- 即時模式才顯示（#23，11/28）：用按鈕在 VM2 啟動／停止 A、B 兩個 sender（只有固定預設） -->
+    <div id="sender-controls" style="display:none;">
+      <div class="sender-btns" role="group" aria-label="控制 VM2 的 sender">
+        <button type="button" data-sender-preset="live03" title="demo.sumocfg、scale 0.3、--pace">▶ 現場 SUMO（車少）</button>
+        <button type="button" data-sender-preset="live10" title="demo.sumocfg、scale 1.0、--pace">▶ 現場 SUMO（原車流）</button>
+        <button type="button" data-sender-preset="replay" title="重播 states.jsonl.gz、--pace">▶ 重播車流</button>
+        <button type="button" id="sender-stop" class="sender-stop" title="停掉所有 sender（含終端機手動開的）">■ 停止</button>
+      </div>
+      <span id="sender-status" role="status" aria-live="polite">sender 狀態讀取中…</span>
+      <span id="sender-manual"></span>
+      <span id="sender-hint"></span>
+    </div>
     <p id="live-status" class="note" role="status" aria-live="polite">尚未連線</p>
 
     <!-- 歷史回放模式才顯示（11/27） -->
@@ -2139,6 +2169,146 @@ async function initializeShowcase() {
   }
 }
 
+// ===== 即時模式：控制 VM2 sender 的按鈕列（#23，11/28）=====
+// 面板 → 匯聚服務 /api/sender/... → VM2 sender-ctl（192.168.113.132:5020）。只有固定預設。
+const SENDER_POLL_MS = 2000;
+const SENDER_SHORT = { live03: "現場 SUMO（車少）", live10: "現場 SUMO（原車流）", replay: "重播車流" };
+let senderPollTimer = null;
+let senderPollBusy = false;
+let senderActing = false;      // 按下按鈕、等回應中
+
+function senderButtons() {
+  return [...document.querySelectorAll("#sender-controls button")];
+}
+
+function fmtElapsed(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return (h ? `${h} 小時 ` : "") + (h || m ? `${m} 分 ` : "") + `${s} 秒`;
+}
+
+function senderNodeText(node, info) {
+  if (!info) return `${node} —`;
+  if (!info.alive) return `${node} 已結束`;
+  const p = info.progress;
+  if (!p) return `${node} 等第一筆進度（每 30 秒更新）`;
+  return `${node} ${p.vehicles} 台 ${p.speed.toFixed(2)}×`;
+}
+
+function setSenderText(text, color, manual = "", hint = "") {
+  const el = document.getElementById("sender-status");
+  el.textContent = text;
+  el.style.color = color || "";
+  document.getElementById("sender-manual").textContent = manual;
+  document.getElementById("sender-hint").textContent = hint;
+}
+
+function renderSender(st) {
+  const name = st.preset_short || SENDER_SHORT[st.preset] || st.preset;
+  let text;
+  if (st.running) {
+    text = `目前：${name}｜已跑 ${fmtElapsed(st.elapsed_s)}｜` +
+           ["A", "B"].map(n => senderNodeText(n, st.senders?.[n])).join("｜");
+  } else if (st.preset) {
+    text = `${name} 已自己結束（${fmtElapsed(st.elapsed_s)} 前啟動）`;
+  } else {
+    text = st.manual?.length ? "目前沒有用按鈕啟動的 sender" : "目前沒有 sender";
+  }
+  if (st.busy) text += "（另一個啟動／停止正在進行）";
+  const manual = st.manual?.length
+    ? `｜有在終端機手動啟動的 sender（${st.manual.map(m => m.intersection || "?").join("、")}；按停止會一起停掉）`
+    : "";
+  const hint = st.running && st.elapsed_s < 30 ? "｜車輛約 10–20 秒後出現" : "";
+  setSenderText(text, "", manual, hint);
+  for (const b of senderButtons()) {
+    b.classList.toggle("active", st.running && b.dataset.senderPreset === st.preset);
+    b.disabled = senderActing || !!st.busy;
+  }
+}
+
+async function senderFetch(path, method) {
+  const response = await fetch(path, { method, cache: "no-store" });
+  let body = null;
+  try { body = await response.json(); } catch (e) { /* 不是 JSON */ }
+  if (!response.ok) {
+    const err = new Error(body?.detail || ("HTTP " + response.status));
+    err.body = body;
+    err.httpStatus = response.status;
+    throw err;
+  }
+  return body;
+}
+
+function senderErrorText(error) {
+  // 502／503：匯聚服務連不到 VM2 的 sender-ctl（或沒設定權杖）
+  if (error.httpStatus === 502 || error.httpStatus === 503 || !error.httpStatus) {
+    return "sender 控制服務連不上：" + error.message;
+  }
+  return error.message;
+}
+
+async function pollSenderOnce() {
+  if (senderPollBusy || senderActing) return;
+  senderPollBusy = true;
+  try {
+    const st = await senderFetch("./api/sender/status", "GET");
+    if (dashboardMode === "live" && !senderActing) renderSender(st);
+  } catch (error) {
+    if (dashboardMode === "live" && !senderActing) {
+      setSenderText(senderErrorText(error), "#f87171");
+      for (const b of senderButtons()) { b.disabled = false; b.classList.remove("active"); }
+    }
+  } finally {
+    senderPollBusy = false;
+  }
+}
+
+async function senderAction(path, waitText) {
+  if (senderActing) return;
+  senderActing = true;
+  for (const b of senderButtons()) b.disabled = true;
+  setSenderText(waitText, "#e0f2fe");
+  try {
+    const st = await senderFetch(path, "POST");
+    senderActing = false;
+    renderSender(st);
+  } catch (error) {
+    senderActing = false;
+    const tail = error.body?.log_tail;
+    const tailText = tail ? "｜log：" + Object.entries(tail)
+      .map(([n, lines]) => `${n}：${(lines || []).slice(-3).join(" / ")}`).join("；") : "";
+    setSenderText((error.httpStatus === 409 ? "" : "失敗：") + senderErrorText(error) + tailText, "#f87171");
+    for (const b of senderButtons()) b.disabled = false;
+    console.error("sender 控制失敗：", error);
+    return;
+  } finally {
+    senderActing = false;
+  }
+  await pollSenderOnce();                        // 成功後立刻再刷新一次
+}
+
+function startSenderPolling() {
+  stopSenderPolling();
+  pollSenderOnce();
+  senderPollTimer = setInterval(pollSenderOnce, SENDER_POLL_MS);
+}
+
+function stopSenderPolling() {
+  if (senderPollTimer) clearInterval(senderPollTimer);
+  senderPollTimer = null;
+}
+
+for (const b of document.querySelectorAll("#sender-controls button[data-sender-preset]")) {
+  b.addEventListener("click", () => {
+    const id = b.dataset.senderPreset;
+    senderAction(`./api/sender/start/${id}`,
+                 `正在啟動 ${SENDER_SHORT[id]}…（會先停掉正在跑的 sender，最多約 15 秒）`);
+  });
+}
+document.getElementById("sender-stop").addEventListener("click", () => {
+  senderAction("./api/sender/stop", "正在停止所有 sender…（最多約 13 秒）");
+});
+
 // 即時／回放共用 live-panel，切換時換標題與說明
 const LIVE_PANEL_TEXT = {
   live: {
@@ -2163,6 +2333,8 @@ function setLivePanelText(mode) {
   document.getElementById("live-alerts-title").textContent = text.alerts;
   document.getElementById("playback-controls").style.display =
     mode === "playback" ? "" : "none";
+  document.getElementById("sender-controls").style.display =
+    mode === "live" ? "" : "none";
   // 兩種模式共用同一組 SVG／統計／警示表：切換時先清掉上一個模式留下的畫面
   for (const node of ["A", "B"]) {
     if (liveLayers[node]) liveLayers[node].replaceChildren();
@@ -2222,8 +2394,10 @@ async function setDashboardMode(mode) {
   if (mode === "live") {
     await pollLiveOnce();
     startLivePolling();
+    startSenderPolling();                        // sender 狀態每 2 秒（只在即時模式，#23）
   } else {
     stopLivePolling();                           // 切進回放（或其他模式）就停止即時輪詢
+    stopSenderPolling();
   }
 
   if (mode === "playback") {
