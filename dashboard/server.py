@@ -7,6 +7,7 @@
                                                                     ├ GET /           面板（Ariel 的 index.html）
                                                                     ├ GET /api/live   彙整後的即時資料
                                                                     ├ POST /api/ue_report  UE 端到端延遲回報
+                                                                    ├ POST/GET /api/focus  單車視角選的車（#24，筆電 bridge.py 讀）
                                                                     ├ GET /showcase.json   「成果展示」模式的靜態檔
                                                                     ├ GET /data.json  「歷史資料」模式的靜態檔
                                                                     ├ GET /replay_live_YYYYMMDD.json  歷史回放檔
@@ -45,6 +46,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -364,6 +366,74 @@ async def api_ue_report(request: Request) -> dict[str, Any]:
         raise HTTPException(422, str(e))
     AGG.ue_report(node, values, errors)
     return {"ok": True, "node": node, "accepted": len(values)}
+
+
+# ---- 單車視角（待處理 #24，11/29）----
+#   瀏覽器（面板選一台車）→ POST /api/focus（選取改變時＋每 1 秒心跳）
+#   筆電 pico/bridge.py → GET /api/focus（每 0.2 秒）→ USB → Pico 車機燈號
+#   只存最後一筆在記憶體，不寫檔；age_s 由伺服器算（收到後過了幾秒），bridge.py 用它判斷分頁是否還開著
+FOCUS_BODY_MAX = 1024
+FOCUS_VID_MAX = 64
+FOCUS_MODES = ("live", "replay", "fdcompare")
+FOCUS_BASES = ("model", "max")
+_focus: dict[str, Any] | None = None       # 最後一筆（已驗證）
+_focus_at: float | None = None             # 伺服器收到的時間
+
+
+def validate_focus(body: Any) -> dict[str, Any]:
+    """驗證 POST /api/focus 的內容；不合法丟 ValueError（端點轉成 400）。回傳整理過的內容。"""
+    if not isinstance(body, dict):
+        raise ValueError("內容要是 JSON 物件")
+    node = body.get("node")
+    if node is not None and node not in ("A", "B"):
+        raise ValueError("node 要是 A、B 或 null")
+    vid = body.get("vid")
+    if vid is not None and (not isinstance(vid, str) or not vid or len(vid) > FOCUS_VID_MAX):
+        raise ValueError(f"vid 要是 1～{FOCUS_VID_MAX} 字的字串或 null")
+    level = body.get("level")
+    if not isinstance(level, int) or isinstance(level, bool) or not -1 <= level <= 2:
+        raise ValueError("level 要是 -1、0、1、2")
+    mode = body.get("mode")
+    if mode is not None and mode not in FOCUS_MODES:
+        raise ValueError(f"mode 要是 {FOCUS_MODES} 其中之一")
+    basis = body.get("basis")
+    if basis is not None and basis not in FOCUS_BASES:
+        raise ValueError(f"basis 要是 {FOCUS_BASES} 其中之一")
+    auto = body.get("auto", False)
+    if not isinstance(auto, bool):
+        raise ValueError("auto 要是 true／false")
+    if vid is None:
+        level = -1          # 沒選車＝熄燈，不管送來的 level
+    return {"node": node, "vid": vid, "level": level, "mode": mode, "basis": basis, "auto": auto}
+
+
+@app.post("/api/focus")
+async def api_focus_post(request: Request) -> dict[str, Any]:
+    """面板回報「單車視角」選的車。不合法回 400。"""
+    global _focus, _focus_at
+    raw = await request.body()
+    if len(raw) > FOCUS_BODY_MAX:
+        raise HTTPException(400, f"內容超過 {FOCUS_BODY_MAX} bytes")
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "內容不是 JSON")
+    try:
+        _focus = validate_focus(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _focus_at = time.time()
+    return {"ok": True}
+
+
+@app.get("/api/focus")
+async def api_focus_get() -> JSONResponse:
+    """最後一筆選車＋age_s；從沒收過回 {"level": -1, "vid": null, "age_s": null}。"""
+    if _focus is None:
+        body: dict[str, Any] = {"level": -1, "vid": None, "age_s": None}
+    else:
+        body = {**_focus, "age_s": round(time.time() - _focus_at, 2)}
+    return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
 
 # 歷史回放檔：完整比對，防止路徑穿越

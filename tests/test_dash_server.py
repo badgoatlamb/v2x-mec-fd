@@ -205,6 +205,53 @@ with TestClient(D.app) as c:
     check("其他名稱仍 404", all(v == 404 for v in codes.values()), str(codes))
 
 
+print("\n[dash] 單車視角 /api/focus（#24）")
+with TestClient(D.app) as c:
+    D._focus, D._focus_at = None, None
+    r = c.get("/api/focus")
+    check("初始值 level -1、vid null、age_s null",
+          r.status_code == 200 and r.json() == {"level": -1, "vid": None, "age_s": None}, r.text)
+    good = {"node": "A", "vid": "E_straight.833", "level": 2, "mode": "live", "basis": "model", "auto": True}
+    r = c.post("/api/focus", json=good)
+    check("POST 合法 → 200", r.status_code == 200 and r.json()["ok"] is True, r.text)
+    g = c.get("/api/focus").json()
+    check("GET 往返：欄位相同", all(g[k] == v for k, v in good.items()), str(g))
+    check("age_s 剛收到 ≈ 0", isinstance(g["age_s"], float) and 0 <= g["age_s"] < 1.0, str(g))
+    D._focus_at -= 3.5
+    g = c.get("/api/focus").json()
+    check("age_s 隨時間增加（3.5 秒前 → ≈3.5）", 3.4 <= g["age_s"] < 4.5, str(g))
+    check("GET 不快取", c.get("/api/focus").headers.get("cache-control") == "no-store")
+    r = c.post("/api/focus", json={"node": None, "vid": None, "level": -1, "mode": "replay",
+                                   "basis": "max", "auto": False})
+    g = c.get("/api/focus").json()
+    check("取消選取 → level -1、vid null", r.status_code == 200 and g["level"] == -1 and g["vid"] is None, str(g))
+    r = c.post("/api/focus", json={"node": "B", "vid": None, "level": 2, "mode": "live", "basis": "model"})
+    check("vid null 時 level 一律存 -1", c.get("/api/focus").json()["level"] == -1, r.text)
+    r = c.post("/api/focus", json={"node": "B", "vid": "x", "level": 0, "mode": "fdcompare", "basis": "model"})
+    check("fdcompare、auto 省略 → 200、auto false", r.status_code == 200 and c.get("/api/focus").json()["auto"] is False)
+    before = c.get("/api/focus").json()
+    bads = {
+        "node C": {**good, "node": "C"}, "node 小寫 a": {**good, "node": "a"}, "node 數字": {**good, "node": 1},
+        "vid 數字": {**good, "vid": 833}, "vid 空字串": {**good, "vid": ""}, "vid 65 字": {**good, "vid": "x" * 65},
+        "level 3": {**good, "level": 3}, "level -2": {**good, "level": -2}, "level 1.0": {**good, "level": 1.0},
+        "level 字串": {**good, "level": "2"}, "level true": {**good, "level": True}, "level 缺": {k: v for k, v in good.items() if k != "level"},
+        "mode 錯": {**good, "mode": "showcase"}, "basis 錯": {**good, "basis": "rule"}, "auto 字串": {**good, "auto": "yes"},
+        "不是物件": [1, 2],
+    }
+    for name, b in bads.items():
+        r = c.post("/api/focus", json=b)
+        check(f"不合法 {name} → 400", r.status_code == 400, f"{r.status_code} {r.text}")
+    check("vid 64 字可以", c.post("/api/focus", json={**good, "vid": "x" * 64}).status_code == 200)
+    r = c.post("/api/focus", content=b"{not json", headers={"content-type": "application/json"})
+    check("不是 JSON → 400", r.status_code == 400, str(r.status_code))
+    big = {**good, "pad": "x" * 1100}
+    r = c.post("/api/focus", json=big)
+    check("body 超過 1 KB → 400", r.status_code == 400 and "1024" in r.json()["detail"], r.text)
+    check("不合法的不會蓋掉最後一筆", c.get("/api/focus").json()["vid"] == "x" * 64)
+    check("/api/focus 不影響 /api/live", c.get("/api/live").status_code == 200 and "focus" not in c.get("/api/live").json())
+    D._focus, D._focus_at = None, None
+
+
 print("\n[dash] 代轉 sender 控制服務 /api/sender/...（#23）")
 import httpx                                          # noqa: E402
 seen = []
