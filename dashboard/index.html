@@ -1341,7 +1341,7 @@ function renderLiveMap(node, vehicles) {
 
   if (placed.length === 0) {
     const text = liveSvg("text", {
-      x: 200, y: 125, "font-size": 7, fill: "#93A7C2", "text-anchor": "middle"
+      x: 255, y: 150, "font-size": 7, fill: "#93A7C2", "text-anchor": "middle"   // 右上空地，不壓到道路
     }, labels);
     text.textContent = "目前沒有車輛";
   }
