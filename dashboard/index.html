@@ -100,7 +100,6 @@
     #data-mode-controls button.active { background: var(--accent); color: var(--accent-ink); }
 
     /* ---- 卡片與共用 ---- */
-    main { max-width: 1840px; margin: auto; padding: 20px 28px; }
 
     .card {
       background: var(--card);
@@ -402,31 +401,7 @@
     }
     #sc-tip .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 
-    /* ---- 歷史資料模式（Ariel 原版版面，沿用） ---- */
-    main .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
-    main .card h2 { margin-bottom: 10px; }
     .status { font-weight: bold; }
-    .road { position: relative; height: 230px; background: #1A2A44; border-radius: 10px; overflow: hidden; margin: 16px 0; }
-    .horizontal {
-      position: absolute; top: 88px; width: 100%; height: 54px; background: #2A3D5C;
-      border-top: 2px dashed #6E83A3; border-bottom: 2px dashed #6E83A3;
-    }
-    .vertical {
-      position: absolute; left: calc(50% - 27px); width: 54px; height: 100%; background: #2A3D5C;
-      border-left: 2px dashed #6E83A3; border-right: 2px dashed #6E83A3;
-    }
-    .junction-label {
-      position: absolute; bottom: 12px; left: 12px; padding: 5px 10px;
-      background: rgba(11, 21, 38, 0.8); border-radius: 6px; font-size: 13px;
-    }
-    .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-    .metric { background: var(--tile); border: 1px solid var(--line); padding: 14px; border-radius: 10px; }
-    .metric small { display: block; color: var(--muted); margin-bottom: 8px; }
-    .metric strong { font-size: 20px; color: var(--text); }
-    #alert-list { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
-    #alert-list table { min-width: 650px; }
-    #alert-list th { position: sticky; top: 0; background: var(--tile-2); z-index: 1; color: var(--muted); }
-    #alert-list tr:hover td { background: rgba(45, 212, 191, 0.06); }
 
     footer {
       max-width: 1880px; margin: 0 auto; padding: 14px 28px 22px;
@@ -441,11 +416,10 @@
     }
     @media (max-width: 900px) { .sc-row { grid-template-columns: 1fr; } }
     @media (max-width: 750px) {
-      .live-grid, main .grid { grid-template-columns: 1fr; }
+      .live-grid { grid-template-columns: 1fr; }
       .node-kpis { flex-wrap: wrap; }
       header { padding: 12px 14px; }
       header .status { margin-left: 0; }
-      main { padding: 14px; }
       .live-map { width: 100%; }
     }
   </style>
@@ -457,7 +431,6 @@
       <p>SUMO × 5G × MEC × Federated Distillation</p>
     </div>
     <div id="data-mode-controls" role="group" aria-label="模式">
-      <button type="button" id="history-mode-btn" disabled>歷史資料</button>
       <button type="button" id="live-mode-btn" disabled>即時（MEC）</button>
       <button type="button" id="playback-mode-btn" disabled>歷史回放</button>
       <button type="button" id="showcase-mode-btn" disabled>成果展示</button>
@@ -604,7 +577,7 @@
           <dt>車號</dt><dd id="focus-vid">—</dd>
           <dt>路口</dt><dd id="focus-node">—</dd>
           <dt>速度</dt><dd id="focus-speed">—</dd>
-          <dt>危險機率</dt><dd id="focus-prob">—</dd>
+          <dt id="focus-prob-dt">危險機率</dt><dd id="focus-prob">—</dd>
           <dt>衝突對象</dt><dd id="focus-conflict">—</dd>
           <dt>判斷依據</dt><dd id="focus-basis">—</dd>
         </dl>
@@ -636,474 +609,9 @@
     <div id="showcase-body"><p class="note">載入中…</p></div>
   </section>
   <div id="sc-tip" role="tooltip"></div>
-  <main>
-    <section class="grid">
-      <div class="card">
-        <h2>路口 A｜號誌十字路口</h2>
-        <p>主要觀察：追撞風險</p>
-        <div class="road">
-          <div class="horizontal"></div>
-          <div class="vertical"></div>
-          <div class="junction-label">路口示意圖｜非即時車輛位置</div>
-        </div>
-        <div class="metrics">
-          <div class="metric">
-            <small>AI 風險預測</small>
-            <strong>等待資料</strong>
-          </div>
-          <div class="metric">
-            <small>衝突車輛</small>
-            <strong>—</strong>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>路口 B｜無號誌 T 字路口</h2>
-
-<div class="metric" style="margin: 12px 0;">
-  <small>路口 B｜選取的歷史告警車輛</small>
-  <strong id="intersection-b-vehicle">
-    尚未選擇車輛
-  </strong>
-  <p class="note" id="intersection-b-direction">
-    選取下方歷史告警紀錄後顯示方向資訊。
-    非即時車輛位置。
-  </p>
-</div>
-
-
-<div class="metric" style="margin: 12px 0;">
-  <small>歷史告警車輛｜來源方向示意</small>
-
-  <div id="b-direction-indicator"
-       style="font-size: 24px; font-weight: bold;
-              text-align: center; padding: 16px;">
-    尚未選擇方向
-  </div>
-
-  <p class="note">
-    方向依 SUMO 車輛 ID 解析，
-    不代表車輛即時座標或實際行駛軌跡。
-  </p>
-</div>
-
-        <p>主要觀察：側向衝突風險</p>
-        <div class="road">
-          <div class="horizontal"></div>
-          <div class="vertical" style="height: 115px; top: 115px;"></div>
-          <div class="junction-label">路口示意圖｜非即時車輛位置</div>
-        </div>
-        <div class="metrics">
-          <div class="metric">
-            <small>AI 風險預測</small>
-            <strong>等待資料</strong>
-          </div>
-          <div class="metric">
-            <small>衝突車輛</small>
-            <strong>—</strong>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="grid">
-      <div class="card">
-        <h2>5G + MEC 延遲監控</h2>
-        <div class="metrics">
-          <div class="metric">
-            <small>端到端延遲</small>
-            <strong>— ms</strong>
-          </div>
-          <div class="metric">
-            <small>MEC 推論延遲</small>
-            <strong>— ms</strong>
-          </div>
-        </div>
-        <p class="note">
-          待串接 UE 紀錄中的 t_total_ms、
-          t3_inference_ms 等實際量測值。
-        </p>
-      </div>
-
-      <div class="card">
-        <h2>AI 風險告警</h2>
-
-<div class="metrics" style="margin-bottom: 16px;">
-  <div class="metric" style="border-left: 4px solid var(--caution);">
-    <small>第一階段｜注意</small>
-    <strong id="caution-count" class="risk-caution">等待資料</strong>
-  </div>
-  <div class="metric" style="border-left: 4px solid var(--danger);">
-    <small>第二階段｜危險</small>
-    <strong id="danger-count" class="risk-danger">等待資料</strong>
-  </div>
-</div>
-
-        <div class="metrics">
-          <div class="metric">
-            <small>安全</small>
-            <strong>—</strong>
-          </div>
-          <div class="metric">
-            <small>注意／危險</small>
-            <strong>—</strong>
-          </div>
-        </div>
-        <p class="note">
-          待串接 MEC 回傳的 risk_pred，
-          並顯示告警車輛與風險等級。
-        </p>
-      </div>
-    </section>
-
-<section class="card wide">
-  <h2>歷史 AI 告警車輛清單</h2>
-
-<div class="metric" id="selected-alert"
-     style="margin-bottom: 16px; border-left: 4px solid var(--danger);">
-  <small>歷史告警車輛焦點｜非即時位置</small>
-  <strong id="selected-vehicle">尚未選擇車輛</strong>
-  <p class="note" id="selected-detail">
-    點選下方告警紀錄，即可查看車輛來源方向與 AI 風險等級。
-  </p>
-</div>
-
-  <p class="note">
-    顯示 UE 測試紀錄中的注意與危險事件，
-    非即時告警。
-  </p>
-  <div id="alert-list">
-    <p>等待歷史告警資料...</p>
-  </div>
-</section>
-
-    <section class="card wide">
-      <h2>聯邦蒸餾模型比較</h2>
-      <div class="metrics">
-        <div class="metric">
-          <small>Round 0｜協同前</small>
-          <strong>尚無資料</strong>
-        </div>
-        <div class="metric">
-          <small>Round 5｜協同後</small>
-          <strong>尚無資料</strong>
-        </div>
-      </div>
-      <p class="note">
-        此區預計顯示實際模型評估結果。
-        尚未連接評估紀錄，不顯示推測數字。
-      </p>
-    </section>
-  </main>
   <footer>車流為 SUMO 模擬資料，經 free5GC＋UERANSIM 的 5G 核網送到 MEC 推論；非實際道路資料。</footer>
 
 <script>
-async function loadDashboardData() {
-  try {
-    const response = await fetch("./data.json", { cache: "no-store" });
-
-    if (!response.ok) {
-      throw new Error("HTTP " + response.status);
-    }
-
-    const data = await response.json();
-    const A = data.intersections.A;
-    const B = data.intersections.B;
-
-    const riskName = ["安全", "注意", "危險"];
-
-    const riskText = (node) => {
-      if (node.risk.danger > 0) {
-        return `危險 ${node.risk.danger} 筆`;
-      }
-      if (node.risk.caution > 0) {
-        return `注意 ${node.risk.caution} 筆`;
-      }
-      return `安全 ${node.risk.safe} 筆`;
-    };
-
-    const median = (a, b) => {
-      const values = [a, b].filter(v => typeof v === "number");
-      return values.length
-        ? values.map(v => v.toFixed(3) + " ms").join(" / ")
-        : "無資料";
-    };
-
-    const cards = document.querySelectorAll("main .card");
-    const headerStatus = document.querySelector("header .status");
-
-    // 只有還在歷史資料模式才改頁首（初始載入較慢時，使用者可能已切到別的模式）
-    if (dashboardMode === "history") headerStatus.textContent = "資料來源：歷史 UE 測試紀錄（非即時）";
-
-    // 路口 A
-    const metricsA = cards[0].querySelectorAll(".metric strong");
-    metricsA[0].textContent = riskText(A);
-    metricsA[1].textContent = "未提供衝突對象";
-
-    // 路口 B
-    const metricsB = cards[1].querySelectorAll(".metric strong");
-    metricsB[0].textContent = riskText(B);
-    metricsB[1].textContent = "未提供衝突對象";
-
-
-    // 根據歷史紀錄中的最高風險等級設定顏色
-    function setRiskColor(element, node) {
-      element.classList.remove(
-        "risk-safe",
-        "risk-caution",
-        "risk-danger"
-      );
-
-      if (node.risk.danger > 0) {
-        element.classList.add("risk-danger");
-      } else if (node.risk.caution > 0) {
-        element.classList.add("risk-caution");
-      } else {
-        element.classList.add("risk-safe");
-      }
-    }
-
-    setRiskColor(metricsA[0], A);
-    setRiskColor(metricsB[0], B);
-
-    // 5G MEC 延遲：依序顯示 A / B
-    const latencyMetrics = cards[2].querySelectorAll(".metric strong");
-    latencyMetrics[0].textContent =
-      median(A.median_total_ms, B.median_total_ms);
-    latencyMetrics[1].textContent =
-      median(A.median_inference_ms, B.median_inference_ms);
-
-    // AI 風險告警
-    
-    // AI 風險告警：更新原本的統計區塊
-    const alertMetrics = cards[3].querySelectorAll(".metric strong");
-
-    alertMetrics[2].textContent =
-      (A.risk.safe + B.risk.safe).toLocaleString() + " 筆";
-
-    alertMetrics[3].textContent =
-      `注意 ${A.risk.caution + B.risk.caution} / ` +
-      `危險 ${A.risk.danger + B.risk.danger}`;
-
-
-    // 依照 SUMO 車輛 ID 命名規則解析行駛方向
-    function getVehicleDirection(vehicleId) {
-      if (typeof vehicleId !== "string") {
-        return "未提供";
-      }
-
-      const match = vehicleId.match(
-        /^([NSEW])_(left|right|straight)\./
-      );
-
-      if (!match) {
-        return "未知方向";
-      }
-
-      const directions = {
-        N: "北側",
-        S: "南側",
-        E: "東側",
-        W: "西側"
-      };
-
-      const movements = {
-        left: "左轉",
-        right: "右轉",
-        straight: "直行"
-      };
-
-      return directions[match[1]] + "來源・" +
-             movements[match[2]];
-    }
-
-
-    // 歷史 AI 告警車輛清單
-    const alertList = document.getElementById("alert-list");
-
-    const allAlerts = [
-      ...A.alerts.map(a => ({ ...a, node: "A" })),
-      ...B.alerts.map(a => ({ ...a, node: "B" }))
-    ];
-
-    // 危險優先，再依注意等級排列
-    allAlerts.sort((a, b) => b.risk - a.risk);
-
-    const formatMs = value =>
-      typeof value === "number" && Number.isFinite(value)
-        ? value.toFixed(3) + " ms"
-        : "未提供";
-
-    const formatTTC = value =>
-      typeof value === "number" && Number.isFinite(value)
-        ? value.toFixed(2) + " s"
-        : "未提供";
-
-    if (allAlerts.length === 0) {
-      alertList.textContent = "目前歷史紀錄沒有注意或危險事件";
-    } else {
-      const table = document.createElement("table");
-      table.style.width = "100%";
-      table.style.borderCollapse = "collapse";
-
-      const header = document.createElement("tr");
-
-      ["路口", "車輛 ID", "行駛方向", "AI 風險", "TTC", "端到端延遲"]
-        .forEach(label => {
-          const th = document.createElement("th");
-          th.textContent = label;
-          th.style.padding = "12px";
-          th.style.textAlign = "left";
-          th.style.borderBottom = "1px solid #30435d";
-          header.appendChild(th);
-        });
-
-      table.appendChild(header);
-
-      allAlerts.forEach(alert => {
-        const tr = document.createElement("tr");
-
-
-        // 點選歷史告警車輛，更新焦點資訊
-        tr.style.cursor = "pointer";
-
-        tr.addEventListener("click", () => {
-          const vehicleId = alert.vehicle_id ?? "未提供";
-          const direction = getVehicleDirection(alert.vehicle_id);
-          const riskLabel = alert.risk === 2 ? "危險" : "注意";
-
-          document.getElementById("selected-vehicle").textContent =
-            vehicleId;
-
-          document.getElementById("selected-detail").textContent =
-            `路口 ${alert.node}｜${direction}｜` +
-            `AI 風險：${riskLabel}（Risk ${alert.risk}）｜` +
-            `TTC：${formatTTC(alert.ttc_now)}｜` +
-            `端到端延遲：${formatMs(alert.t_total_ms)}`;
-
-          const selectedBox = document.getElementById("selected-alert");
-          selectedBox.style.borderLeftColor = LIVE_LEVEL_COLOR[alert.risk === 2 ? 2 : 1];
-
-          // 同步更新路口 B 的歷史告警車輛資訊
-          const bVehicle = document.getElementById(
-            "intersection-b-vehicle"
-          );
-          const bDirection = document.getElementById(
-            "intersection-b-direction"
-          );
-
-
-          // 歷史車輛來源方向（非即時位置）
-          const directionIndicator = document.getElementById(
-            "b-direction-indicator"
-          );
-
-          const sourceDirection = {
-            N: "↓ 北側來源",
-            S: "↑ 南側來源",
-            E: "← 東側來源",
-            W: "→ 西側來源"
-          };
-
-          const directionMatch =
-            typeof alert.vehicle_id === "string"
-              ? alert.vehicle_id.match(/^([NSEW])_/)
-              : null;
-
-          if (alert.node === "B") {
-
-            directionIndicator.textContent = directionMatch
-              ? sourceDirection[directionMatch[1]]
-              : "未知來源方向";
-
-            directionIndicator.style.color = LIVE_LEVEL_COLOR[alert.risk === 2 ? 2 : 1];
-
-            bVehicle.textContent =
-              `${vehicleId}｜${riskLabel}`;
-
-            bDirection.textContent =
-              `${direction}｜歷史 AI 告警（非即時位置）`;
-
-            
-bVehicle.style.setProperty(
-  "color",
-  LIVE_LEVEL_COLOR[alert.risk === 2 ? 2 : 1],
-  "important"
-);
-
-          } else {
-
-            directionIndicator.textContent = "尚未選擇路口 B 車輛";
-            directionIndicator.style.color = "";
-
-            bVehicle.textContent = "尚未選擇路口 B 車輛";
-            bDirection.textContent =
-              "目前選取的是其他路口的歷史告警。";
-            bVehicle.style.color = "";
-          }
-
-        });
-
-        
-const values = [
-  alert.node,
-  alert.vehicle_id ?? "未提供",
-  getVehicleDirection(alert.vehicle_id),
-  alert.risk === 2 ? "危險" : "注意",
-  formatTTC(alert.ttc_now),
-  formatMs(alert.t_total_ms)
-];
-
-
-        values.forEach((value, index) => {
-          const td = document.createElement("td");
-          td.textContent = value;
-          td.style.padding = "10px 12px";
-          td.style.borderBottom = "1px solid #30435d";
-
-          if (index === 3) {
-            td.style.color = LIVE_LEVEL_COLOR[alert.risk === 2 ? 2 : 1];
-            td.style.fontWeight = "bold";
-          }
-
-          tr.appendChild(td);
-        });
-
-        table.appendChild(tr);
-      });
-
-      alertList.replaceChildren(table);
-      alertList.style.overflowX = "auto";
-    }
-
-
-    // 兩段式 AI 告警：讀取歷史測試資料
-    const cautionCount = A.risk.caution + B.risk.caution;
-    const dangerCount = A.risk.danger + B.risk.danger;
-
-    document.getElementById("caution-count").textContent =
-      cautionCount.toLocaleString() + " 筆";
-
-    document.getElementById("danger-count").textContent =
-      dangerCount.toLocaleString() + " 筆";
-
-    // 更新說明文字
-    cards[2].querySelector(".note").textContent =
-      "延遲數值依序為路口 A / B 的歷史中位數，" +
-      "不是即時量測。";
-
-    cards[3].querySelector(".note").textContent =
-      `路口 B 有 ${B.alerts.length} 筆歷史告警紀錄。` +
-      "目前尚未提供衝突對象與即時車輛位置。";
-
-  } catch (error) {
-    console.error("面板資料載入失敗：", error);
-    if (dashboardMode === "history") document.querySelector("header .status").textContent =
-      "歷史資料載入失敗，請檢查 data.json 與 HTTP 伺服器";
-  }
-}
-
 // ===== 即時（MEC）模式：讀匯聚服務 /api/live，畫路口俯視圖（U5，11/25）=====
 const LIVE_POLL_MS = 500;      // 跟匯聚服務輪詢 MEC 的間隔相同
 const LIVE_STALE_S = 3;        // 匯聚服務超過幾秒沒成功拉到 MEC 就標示斷線
@@ -1176,7 +684,7 @@ const LIVE_SVG_NS = "http://www.w3.org/2000/svg";
 const liveLayers = {};          // 路口 → 每次更新要清掉重畫的 <g>
 let livePollTimer = null;
 let livePollBusy = false;
-let dashboardMode = "history";  // 目前模式；即時輪詢的回應晚到時用來判斷要不要畫
+let dashboardMode = null;       // 目前模式；即時輪詢的回應晚到時用來判斷要不要畫（開頁時 setDashboardMode("live")）
 
 function liveSvg(tag, attrs, parent) {
   const element = document.createElementNS(LIVE_SVG_NS, tag);
@@ -1438,7 +946,7 @@ function renderLiveAlerts(alerts, emptyText) {
   if (!alerts || alerts.length === 0) {
     const p = document.createElement("p");
     p.className = "note";
-    p.textContent = emptyText ?? "匯聚服務啟動以來還沒有注意或危險事件";
+    p.textContent = emptyText ?? "這次啟動 sender 以來還沒有注意或危險事件";
     box.replaceChildren(p);
     return;
   }
@@ -1553,7 +1061,7 @@ function renderLive(data) {
     const offMap = renderLiveMap(node, mine);
     renderLiveStats(node, data.nodes?.[node], offMap);
     renderRiskCard(node, data.nodes?.[node]?.alert_counts?.[riskBasis], mine,
-                   "累計＝匯聚服務啟動以來（重啟會清空）；此刻＝畫面上這一刻的車");
+                   "累計＝這次啟動 sender 以來（按「▶ 現場 SUMO」會歸零）；此刻＝畫面上這一刻的車");
   }
 
   // 舊版匯聚服務只有 alerts（＝max）
@@ -2772,11 +2280,14 @@ function renderFocusPanel(cur) {
   } else {
     set("focus-speed", liveFixed(cur.speed * 3.6, 1, " km/h"));
     const p = focusProbText(cur.danger_p);
-    set("focus-prob", p ?? (focus.mode === "replay" ? "—（錄製檔沒有機率）" : "—"));
+    set("focus-prob", p ?? "—");
     const none = cur.conflict_with == null || cur.conflict_with === "" || liveNoConflict(cur);
     set("focus-conflict", none ? LIVE_NO_CONFLICT_TEXT
       : String(cur.conflict_with) + (typeof cur.rel_dist === "number" ? `（${cur.rel_dist.toFixed(1)} m）` : ""));
   }
+  // 歷史回放（replay_live）的錄製檔不含機率：「危險機率」整列隱藏（11/29 使用者）；即時、協同對照照樣顯示
+  const hideProb = focus.mode === "replay" && !(cur && focusProbText(cur.danger_p) != null);
+  for (const id of ["focus-prob-dt", "focus-prob"]) document.getElementById(id).hidden = hideProb;
   let basisText = "—";
   if (focus.mode === "fdcompare") {
     const m = fdModel();
@@ -2861,7 +2372,7 @@ const LIVE_PANEL_TEXT = {
     desc: "VM1 匯聚服務每 0.5 秒向兩個路口的 MEC App 拉取最新推論結果（/api/live）；" +
           "畫面為路口中心 ±100 m（SUMO 座標）。「端到端」＝UE 經 5G 到 MEC 再回來的來回時間" +
           "（VM2 sender 計時、最近 1000 筆）；「MEC 處理」＝MEC 內部特徵＋推論 T2+T3。" +
-          "「累計告警」＝匯聚服務啟動以來（重啟會清空）。點一台車看「這台車」；滑鼠移到車上可看細節。",
+          "「累計告警」＝這次啟動 sender 以來（按「▶ 現場 SUMO」會歸零）。點一台車看「這台車」；滑鼠移到車上可看細節。",
     alerts: "最近警示（即時）"
   },
   playback: {
@@ -2915,35 +2426,30 @@ function setLivePanelText(mode) {
 }
 
 async function setDashboardMode(mode) {
-  // 四種模式：歷史資料（data.json）、即時（MEC）、歷史回放、成果展示（showcase.json，11/28）。
-  // 「本機監控（模擬）」「歷史 UE 重播」兩個舊模式 11/27 拿掉（待處理 #21、#6）
+  // 三種模式：即時（MEC，開頁預設）、歷史回放、成果展示（showcase.json，11/28）。
+  // 「本機監控（模擬）」「歷史 UE 重播」兩個舊模式 11/27 拿掉（待處理 #21、#6）；
+  // 「歷史資料」（data.json）11/29 拿掉，連帶聯邦蒸餾比較卡片（待處理 #14）
   const livePanel = document.getElementById("live-panel");
-  const historyButton = document.getElementById("history-mode-btn");
   const liveButton = document.getElementById("live-mode-btn");
   const playbackButton = document.getElementById("playback-mode-btn");
   const showcaseButton = document.getElementById("showcase-mode-btn");
   const showcasePanel = document.getElementById("showcase-panel");
-  const historyMain = document.querySelector("body > main");
   const status = document.querySelector("header .status");
 
-  if (!livePanel || !historyButton || !liveButton || !playbackButton || !showcaseButton ||
-      !showcasePanel || !historyMain || !status) {
+  if (!livePanel || !liveButton || !playbackButton || !showcaseButton ||
+      !showcasePanel || !status) {
     throw new Error("Dashboard mode elements missing");
   }
-  if (!["history", "live", "playback", "showcase"].includes(mode)) {
+  if (!["live", "playback", "showcase"].includes(mode)) {
     throw new Error("Unknown dashboard mode: " + mode);
   }
 
   const previousMode = dashboardMode;
   dashboardMode = mode;
   if (mode !== "playback") pausePlayback();      // 切出回放就停止播放
-  if (mode !== "live" && mode !== "playback") focusClear();   // 成果展示、歷史資料沒有單車視角
+  if (mode !== "live" && mode !== "playback") focusClear();   // 成果展示沒有單車視角
   if ((mode === "live" || mode === "playback") && mode !== previousMode) {
     setLivePanelText(mode);
-  }
-
-  if (mode === "history") {
-    await loadDashboardData();
   }
 
   if (mode === "live") {
@@ -2966,17 +2472,14 @@ async function setDashboardMode(mode) {
 
   if (mode !== "showcase") scTipHide();
   if (mode === "showcase") {
-    historyMain.style.display = "none";          // 先切畫面，載入中的訊息才看得到
-    livePanel.style.display = "none";
+    livePanel.style.display = "none";            // 先切畫面，載入中的訊息才看得到
     showcasePanel.style.display = "block";
     await initializeShowcase();
   }
 
-  historyMain.style.display = mode === "history" ? "" : "none";
   livePanel.style.display = mode === "live" || mode === "playback" ? "block" : "none";
   showcasePanel.style.display = mode === "showcase" ? "block" : "none";
 
-  historyButton.classList.toggle("active", mode === "history");
   liveButton.classList.toggle("active", mode === "live");
   playbackButton.classList.toggle("active", mode === "playback");
   showcaseButton.classList.toggle("active", mode === "showcase");
@@ -2995,9 +2498,6 @@ async function setDashboardMode(mode) {
   }
 }
 
-const historyModeButton =
-  document.getElementById("history-mode-btn");
-
 const liveModeButton =
   document.getElementById("live-mode-btn");
 
@@ -3007,7 +2507,6 @@ const playbackModeButton =
 const showcaseModeButton =
   document.getElementById("showcase-mode-btn");
 
-historyModeButton.disabled = false;
 liveModeButton.disabled = false;
 playbackModeButton.disabled = false;
 showcaseModeButton.disabled = false;
@@ -3030,13 +2529,10 @@ liveModeButton.addEventListener("click", () => {
   });
 });
 
-historyModeButton.addEventListener("click", () => {
-  setDashboardMode("history");
+// 開頁預設「即時（MEC）」（11/29；原本預設的「歷史資料」已拿掉。模式不記在 localStorage）
+setDashboardMode("live").catch(error => {
+  console.error("開頁進入即時模式失敗：", error);
 });
-
-historyModeButton.classList.add("active");
-
-loadDashboardData();
 </script>
 
 </body>

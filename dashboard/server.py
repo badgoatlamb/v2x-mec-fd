@@ -9,7 +9,6 @@
                                                                     ├ POST /api/ue_report  UE 端到端延遲回報
                                                                     ├ POST/GET /api/focus  單車視角選的車（#24，筆電 bridge.py 讀）
                                                                     ├ GET /showcase.json   「成果展示」模式的靜態檔
-                                                                    ├ GET /data.json  「歷史資料」模式的靜態檔
                                                                     ├ GET /replay_live_YYYYMMDD.json  歷史回放檔
                                                                     ├ GET /replay_fdcompare_a.json    協同對照回放檔
                                                                     ├ GET  /api/sender/status      ┐ 代轉 VM2 sender-ctl
@@ -29,7 +28,10 @@
 設計重點：
 - 輪詢（pull）而非推送：不碰 MEC 的推論路徑，開幾個瀏覽器 MEC 都只被問一次
 - 用 since=<seq> 去重複；MEC 回的 gap > 0 表示中間有資料被擠出緩衝 → 累計在 gap_total，面板可標示「漏 N 筆」
-- MEC 的 started 變了 = App 重啟、seq 從 1 重來 → since 歸零
+- MEC 的 started 變了 = App 重啟、seq 從 1 重來 → since 移到新的 latest_seq
+- 累計告警從 0 開始（11/29）：每個路口第一次連上 MEC（含 MEC 重啟）時，只把 since 移到 latest_seq，
+  暫存區（最多 5000 筆）裡的舊紀錄不算進累計告警、警示表、車輛；面板按「▶ 現場 SUMO」
+  （POST /api/sender/start/… 成功）時，累計告警、兩份警示表、車輛也歸零
 - 只存在記憶體：每台車最新狀態、最近警示、最近延遲。不用資料庫
 - 「每台車只留最新」是刻意的（面板只畫現在），完整紀錄在 MEC 的 inference_*.jsonl
 
@@ -147,20 +149,26 @@ class Aggregator:
         st = self.nodes[node]
         started = resp.get("started")
         first = st.started is None
-        if not first and started != st.started:
-            # MEC App 重啟：seq 從 1 重來。這次回應是用舊 since 問的，可能漏掉新的前幾筆，
-            # 所以這次先不收，since 歸零，下一輪重新拿
-            log.warning("路口 %s 的 MEC App 重啟過（started 改變），since 歸零", node)
-            st.started, st.since = started, 0
-            st.restarts += 1
+        latest_seq = int(resp.get("latest_seq") or 0)
+        if first or started != st.started:
+            # 第一次連上，或 MEC App 重啟（started 改變、seq 從 1 重來）：
+            # 只把讀取位置移到最新，暫存區裡的舊紀錄不算進累計告警、警示表、車輛（11/29，累計從 0 開始）。
+            # 車輛等下一輪有新紀錄就會出現；第一次連上時 MEC 早就丟掉的舊資料也不算「漏」
+            if first:
+                log.info("路口 %s 第一次連上 MEC：跳過暫存區舊紀錄，從 seq %d 之後開始", node, latest_seq)
+            else:
+                log.warning("路口 %s 的 MEC App 重啟過（started 改變），跳過舊紀錄，從 seq %d 之後開始",
+                            node, latest_seq)
+                st.restarts += 1
+            st.started, st.since, st.latest_seq = started, latest_seq, latest_seq
+            st.counts.append((now, st.records_total))
+            st.last_ok, st.error = now, None
             return
-        st.started = started
         gap = int(resp.get("gap") or 0)
-        if gap and not first:
-            # 第一次連上時 since=0，MEC 早就丟掉的舊資料不算「漏」
+        if gap:
             st.gap_total += gap
             log.warning("路口 %s 漏了 %d 筆（輪詢太慢或暫停太久）", node, gap)
-        st.latest_seq = int(resp.get("latest_seq") or 0)
+        st.latest_seq = latest_seq
 
         for rec in resp.get("records") or []:
             st.since = max(st.since, int(rec["seq"]))
@@ -183,6 +191,17 @@ class Aggregator:
                                   "level_model": levels["model"], "level_max": levels["max"], "seen": now}
         st.counts.append((now, st.records_total))
         st.last_ok, st.error = now, None
+
+    def reset_alerts(self) -> None:
+        """累計告警、兩份警示表、車輛歸零（面板按「▶ 現場 SUMO」成功後，每次展示從 0 開始；11/29）。
+
+        車輛也清掉：新一輪 sender 的車號會跟上一輪重複（SUMO 從頭跑），留著舊的等級會讓新車
+        「等級沒有升高」而不記警示。輪詢位置（since）、延遲統計不動。"""
+        for k in LEVEL_FUNCS:
+            getattr(self, "alerts_" + k).clear()
+            for c in self.alert_counts[k].values():
+                c[1] = c[2] = 0
+        self.vehicles.clear()
 
     def fail(self, node: str, err: str) -> None:
         self.nodes[node].error = err
@@ -240,7 +259,8 @@ class Aggregator:
                 "e2e_count": len(st.e2e),
                 "e2e_age_s": None if st.e2e_last is None else round(now - st.e2e_last, 2),
                 "e2e_errors_total": st.e2e_errors_total,
-                # 累計告警次數（匯聚服務啟動以來；#4a 的「AI 風險告警」卡片）
+                # 累計告警次數（#4a 的「AI 風險告警」卡片）：這次啟動 sender 以來
+                # （按「▶ 現場 SUMO」歸零；匯聚服務啟動時也是 0，不算 MEC 暫存區的舊紀錄）
                 "alert_counts": {k: {"caution": c[n][1], "danger": c[n][2]}
                                  for k, c in self.alert_counts.items()},
             }
@@ -334,7 +354,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="V2X 匯聚服務（面板）", version="1.0", lifespan=lifespan)
 
 # Kong 是 strip_path：瀏覽器打 /mec/dash（沒有結尾斜線）時本服務一樣收到 "/"，
-# 但前端用相對路徑 ./data.json 會變成 /mec/data.json 而失敗。
+# 但前端用相對路徑 ./showcase.json 會變成 /mec/showcase.json 而失敗。
 # 所以送網頁時在 <head> 塞一行：網址不是以 / 或 .html 結尾就補上斜線。不改 Ariel 的原檔。
 _SLASH_FIX = ("<script>if(!/\\/$|\\.html$/.test(location.pathname))"
               "location.replace(location.pathname+'/'+location.search+location.hash);</script>")
@@ -444,13 +464,13 @@ _PLAYBACK_NAME = re.compile(r"replay_live_\d{8}|replay_fdcompare_a")
 
 @app.get("/{name}.json")
 async def static_json(name: str) -> FileResponse:
-    """data.json：「歷史資料」模式的靜態檔（git 裡）。
-    showcase.json：「成果展示」模式的靜態檔（git 裡，dashboard/make_showcase.py 產生）。
+    """showcase.json：「成果展示」模式的靜態檔（git 裡，dashboard/make_showcase.py 產生）。
     replay_live_YYYYMMDD.json：歷史回放模式的錄製資料，檔案不存在回 404。
     replay_fdcompare_a.json：歷史回放「協同對照」（A 路口 5 件），檔案不存在回 404。
-    /live.json、/replay.json（Ariel 的舊模式）11/27 拿掉（待處理 #21、#6）。"""
-    if name in ("data", "showcase"):
-        return FileResponse(HERE / f"{name}.json", headers={"Cache-Control": "no-store"})
+    /live.json、/replay.json（Ariel 的舊模式）11/27 拿掉（待處理 #21、#6）；
+    /data.json（「歷史資料」模式）11/29 拿掉（待處理 #14），回 404。"""
+    if name == "showcase":
+        return FileResponse(HERE / "showcase.json", headers={"Cache-Control": "no-store"})
     if _PLAYBACK_NAME.fullmatch(name):
         path = HERE / f"{name}.json"
         if not path.is_file():
@@ -500,7 +520,12 @@ async def api_sender_status() -> JSONResponse:
 async def api_sender_start(preset_id: str) -> JSONResponse:
     if not _SENDER_PRESET.fullmatch(preset_id):
         raise HTTPException(404, "沒有這個預設")
-    return await _sender_call("POST", f"/start/{preset_id}", "start")
+    resp = await _sender_call("POST", f"/start/{preset_id}", "start")
+    if resp.status_code == 200:
+        # 每次展示從 0 開始：累計告警、兩份警示表、車輛歸零（11/29）。失敗（502／503／409…）不動
+        AGG.reset_alerts()
+        log.info("sender %s 啟動成功：累計告警、警示表歸零", preset_id)
+    return resp
 
 
 @app.post("/api/sender/stop")

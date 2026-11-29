@@ -49,12 +49,25 @@ def resp(records, started=100.0, gap=0, latest=None):
 print("\n[dash] Aggregator.ingest")
 agg = D.Aggregator(["A", "B"])
 now = 1000.0
-agg.ingest("A", resp([rec(1, "v1"), rec(2, "v2")], gap=50), now=now)
+# 11/29 累計從 0 開始：第一次連上時暫存區的舊紀錄（含危險）一律不算
+agg.ingest("A", resp([rec(1, "v1"), rec(2, "v2", risk_pred=2, risk_rule=2)], gap=50), now=now)
 st = agg.nodes["A"]
-check("since 前進到最新 seq", st.since == 2, str(st.since))
+ZERO = {"model": {"caution": 0, "danger": 0}, "max": {"caution": 0, "danger": 0}}
+check("第一次連上：since 移到最新 seq", st.since == 2 and st.latest_seq == 2, str(st.since))
 check("第一次連上的 gap 不算漏", st.gap_total == 0, str(st.gap_total))
-check("每台車留最新狀態", set(agg.vehicles) == {("A", "v1"), ("A", "v2")})
+check("第一次連上：舊紀錄不算累計告警", agg.live(now=now)["nodes"]["A"]["alert_counts"] == ZERO,
+      str(agg.live(now=now)["nodes"]["A"]["alert_counts"]))
+check("第一次連上：兩份警示表空、沒有車輛、records_total 0",
+      not agg.alerts_model and not agg.alerts_max and not agg.vehicles and st.records_total == 0)
+check("第一次連上就算連線正常（ok）", agg.live(now=now)["nodes"]["A"]["ok"])
+agg_big = D.Aggregator(["A"])
+agg_big.ingest("A", resp([rec(1, "x", risk_pred=2)], latest=7000), now=now)
+check("第一次連上：since 用 latest_seq（暫存區比 limit 多也一樣）", agg_big.nodes["A"].since == 7000)
 agg.ingest("A", resp([rec(3, "v1", risk_pred=1)]), now=now + 0.5)
+check("第二次輪詢的新紀錄才計數（v1 注意一筆）",
+      agg.live(now=now + 0.5)["nodes"]["A"]["alert_counts"]["model"] == {"caution": 1, "danger": 0}
+      and st.records_total == 1)
+check("每台車留最新狀態（只有新紀錄的車）", set(agg.vehicles) == {("A", "v1")}, str(set(agg.vehicles)))
 check("v1 更新成最新一筆", agg.vehicles[("A", "v1")]["seq"] == 3)
 check("風險升到注意 → 記一筆警示", len(agg.alerts) == 1 and agg.alerts[0]["level"] == 1)
 agg.ingest("A", resp([rec(4, "v1", risk_pred=1)]), now=now + 1.0)
@@ -82,11 +95,14 @@ check("B 路口累計 0", agg.live(now=now + 1.8)["nodes"]["B"]["alert_counts"]
       == {"model": {"caution": 0, "danger": 0}, "max": {"caution": 0, "danger": 0}})
 agg.ingest("A", resp([rec(20, "v1")], gap=14), now=now + 2.0)
 check("之後的 gap 累計（漏 14 筆）", st.gap_total == 14, str(st.gap_total))
-agg.ingest("A", resp([rec(1, "v9")], started=200.0), now=now + 2.5)
-check("started 改變（MEC 重啟）→ since 歸零、這次不收", st.since == 0 and st.restarts == 1
-      and ("A", "v9") not in agg.vehicles)
-agg.ingest("A", resp([rec(1, "v9")], started=200.0), now=now + 3.0)
-check("下一輪從 seq 1 重新接上", st.since == 1 and ("A", "v9") in agg.vehicles)
+cnt_before = agg.live(now=now + 2.0)["nodes"]["A"]["alert_counts"]
+agg.ingest("A", resp([rec(1, "v9", risk_pred=2), rec(2, "v9", risk_pred=2)], started=200.0), now=now + 2.5)
+check("started 改變（MEC 重啟、序號重置）→ since 移到新的 latest_seq、這次不收",
+      st.since == 2 and st.restarts == 1 and ("A", "v9") not in agg.vehicles, f"since={st.since}")
+check("MEC 重啟時暫存區的紀錄不算累計告警",
+      agg.live(now=now + 2.5)["nodes"]["A"]["alert_counts"] == cnt_before)
+agg.ingest("A", resp([rec(3, "v9")], started=200.0), now=now + 3.0)
+check("下一輪從新的序號接上", st.since == 3 and ("A", "v9") in agg.vehicles)
 agg.fail("B", "ConnectError: x")
 live = agg.live(now=now + 3.0)
 check("/api/live：A ok、B 有錯誤訊息", live["nodes"]["A"]["ok"] and not live["nodes"]["B"]["ok"]
@@ -108,7 +124,18 @@ with TestClient(D.app) as c:
     check("GET / 回面板 HTML", r.status_code == 200 and "<html" in r.text.lower())
     check("塞了補結尾斜線的程式（Kong strip_path）", "location.replace" in r.text)
     check("GET /api/live 200", c.get("/api/live").status_code == 200)
-    check("GET /data.json 照舊提供", c.get("/data.json").status_code == 200)
+    check("「歷史資料」模式已拿掉：/data.json 404（11/29）", c.get("/data.json").status_code == 404)
+    check("GET /showcase.json 照舊提供", c.get("/showcase.json").status_code == 200)
+    html = c.get("/").text
+    import re as _re
+    mode_btns = _re.findall(r'<button[^>]*id="([a-z]+)-mode-btn"', html)
+    check("面板沒有「歷史資料」按鈕、也不讀 data.json",
+          "history-mode-btn" not in html and "./data.json" not in html and "歷史資料</button>" not in html)
+    check("面板只剩三個模式按鈕（即時、歷史回放、成果展示）", mode_btns == ["live", "playback", "showcase"],
+          str(mode_btns))
+    check("開頁預設即時模式", 'setDashboardMode("live")' in html)
+    check("歷史回放沒有機率時隱藏「危險機率」列（不再顯示「錄製檔沒有機率」）",
+          "錄製檔沒有機率" not in html and 'id="focus-prob-dt"' in html and "hideProb" in html)
     check("舊模式已拿掉：/live.json、/replay.json 404（#21）",
           c.get("/live.json").status_code == 404 and c.get("/replay.json").status_code == 404)
     check("其他 .json 不給（404）", c.get("/secret.json").status_code == 404)
@@ -281,6 +308,29 @@ with TestClient(D.app) as c:
     check("status 代轉 200", r.status_code == 200 and r.json()["running"] is False, r.text)
     check("有帶 X-Token、打到 VM2 5020", seen and seen[-1] == ("GET", "http://192.168.113.132:5020/status", "tok-abc"),
           str(seen[-1:]))
+    # 11/29：start 成功 → 累計告警、兩份警示表、車輛歸零；失敗不歸零
+    def _agg_with_alerts():
+        a = D.Aggregator(["A", "B"])
+        a.ingest("A", resp([], latest=0), now=1.0)
+        a.ingest("A", resp([rec(1, "v1", risk_pred=2), rec(2, "v2", risk_rule=1)]), now=1.5)
+        return a
+    D.AGG = _agg_with_alerts()
+    check("（準備）歸零前有累計與警示", D.AGG.alert_counts["max"]["A"][2] == 1 and len(D.AGG.alerts_max) == 2)
+    since_before = D.AGG.nodes["A"].since
+    r = c.post("/api/sender/start/live03")
+    live = c.get("/api/live").json()
+    check("start 成功 → 累計告警歸零", r.status_code == 200 and all(
+        live["nodes"][n]["alert_counts"] == {"model": {"caution": 0, "danger": 0}, "max": {"caution": 0, "danger": 0}}
+        for n in ("A", "B")), str(live["nodes"]["A"]["alert_counts"]))
+    check("start 成功 → 兩份警示表、車輛清空",
+          live["alerts_model"] == [] and live["alerts_max"] == [] and live["alerts"] == [] and live["vehicles"] == [])
+    check("start 成功 → 輪詢位置不動", D.AGG.nodes["A"].since == since_before)
+    D.AGG.ingest("A", resp([rec(3, "v1", risk_pred=2)]), now=2.0)
+    check("歸零後新紀錄從 0 開始算（同車號的新車也會記）",
+          D.AGG.alert_counts["model"]["A"][2] == 1 and len(D.AGG.alerts_model) == 1)
+    D.AGG = _agg_with_alerts()
+    r = c.post("/api/sender/stop")
+    check("stop 不歸零", r.status_code == 200 and D.AGG.alert_counts["max"]["A"][2] == 1)
     for pid in ("live03", "live10"):
         r = c.post(f"/api/sender/start/{pid}")
         check(f"start {pid} 代轉", r.status_code == 200 and r.json()["preset"] == pid
@@ -301,8 +351,16 @@ with TestClient(D.app) as c:
     def _down(request):
         raise httpx.ConnectError("Connection refused", request=request)
     D._sender_transport = httpx.MockTransport(_down)
+    D.AGG = _agg_with_alerts()
     r = c.post("/api/sender/start/live03")
     check("VM2 連不上 → 502「連不上」", r.status_code == 502 and "連不上" in r.json()["detail"], r.text)
+    check("start 失敗（502）不歸零", D.AGG.alert_counts["max"]["A"][2] == 1 and len(D.AGG.alerts_max) == 2)
+
+    def _fail500(request):
+        return httpx.Response(500, json={"detail": "sender 啟動後馬上結束"})
+    D._sender_transport = httpx.MockTransport(_fail500)
+    r = c.post("/api/sender/start/live03")
+    check("start 失敗（VM2 回 500）不歸零", r.status_code == 500 and D.AGG.alert_counts["max"]["A"][2] == 1)
 
     def _slow(request):
         raise httpx.ReadTimeout("timed out", request=request)
@@ -312,6 +370,7 @@ with TestClient(D.app) as c:
     check("sender 控制壞掉不影響 /api/live", c.get("/api/live").status_code == 200)
     check("逾時設定：status 2 秒、stop 15 秒", D.SENDER_TIMEOUT["status"] == 2.0 and D.SENDER_TIMEOUT["stop"] == 15.0)
 D._sender_transport = orig_transport
+D.AGG = agg
 os.environ.pop("SENDER_CTL_TOKEN", None)
 
 print("\n[dash] 接真正的 MEC App /recent")
@@ -332,8 +391,18 @@ try:
                                       "heading": 0.0, "lane_id": "e1_0", "sim_time": t})
         agg2 = D.Aggregator(["A"])
         agg2.ingest("A", mc.get("/recent", params={"since": 0}).json())
+        check("第一次連上：MEC 暫存區 10 筆不收、since 移到最新",
+              agg2.nodes["A"].records_total == 0 and agg2.nodes["A"].since == 10, str(agg2.nodes["A"].since))
+        for i in range(5, 10):
+            t = round(i * cfg["sumo"]["step_length"], 2)
+            for vid, y, v in (("lead", 30.0 - i, 10.0), ("ego", 0.0, 20.0)):
+                mc.post("/bsm", json={"msg_id": str(uuid.uuid4()), "ts_ue": time.time(),
+                                      "intersection": "A", "vehicle_id": vid,
+                                      "position": {"x": 0, "y": y}, "speed": v, "accel": 0.0,
+                                      "heading": 0.0, "lane_id": "e1_0", "sim_time": t})
+        agg2.ingest("A", mc.get("/recent", params={"since": agg2.nodes["A"].since}).json())
         live = agg2.live()
-        check("10 筆全收到", live["nodes"]["A"]["records_total"] == 10, str(live["nodes"]["A"]))
+        check("之後的 10 筆全收到", live["nodes"]["A"]["records_total"] == 10, str(live["nodes"]["A"]))
         ego = next(v for v in live["vehicles"] if v["vehicle_id"] == "ego")
         check("ego 有位置、風險、conflict_with", ego["y"] == 0.0 and "risk_rule" in ego
               and ego["conflict_with"] == "lead", str(ego))
