@@ -74,6 +74,20 @@ def build_live_data(latest_records):
     }
 
 
+def normalize_latency(value):
+    """Return a valid non-negative latency or None."""
+    if isinstance(value, bool):
+        return None
+
+    if not isinstance(value, (int, float)):
+        return None
+
+    if not math.isfinite(value) or value < 0:
+        return None
+
+    return value
+
+
 def build_mec_live_data(
     vehicle_state,
     latest_ue_records=None,
@@ -138,8 +152,18 @@ def build_mec_live_data(
         else:
             summary = dict(latest)
 
-            summary["t_total_ms"] = None
-            summary["t3_inference_ms"] = None
+            summary["ue_prev_rtt_ms"] = normalize_latency(
+                latest.get("ue_prev_rtt_ms")
+            )
+            summary["t_mec_ms"] = normalize_latency(
+                latest.get("t_mec_ms")
+            )
+            summary["t3_inference_ms"] = normalize_latency(
+                latest.get("t3_inference_ms")
+            )
+
+            # Preserve the legacy dashboard RTT field.
+            summary["t_total_ms"] = summary["ue_prev_rtt_ms"]
 
             ue_record = latest_ue_records.get(node)
 
@@ -150,12 +174,16 @@ def build_mec_live_data(
                 and ue_record.get("vehicle_id")
                     == latest.get("vehicle_id")
             ):
-                summary["t_total_ms"] = ue_record.get(
-                    "t_total_ms"
-                )
-                summary["t3_inference_ms"] = ue_record.get(
-                    "t3_inference_ms"
-                )
+                if "ue_prev_rtt_ms" not in latest:
+                    summary["t_total_ms"] = normalize_latency(
+                        ue_record.get("t_total_ms")
+                    )
+                    summary.pop("ue_prev_rtt_ms", None)
+
+                if "t3_inference_ms" not in latest:
+                    summary["t3_inference_ms"] = normalize_latency(
+                        ue_record.get("t3_inference_ms")
+                    )
 
             intersections[node] = summary
 

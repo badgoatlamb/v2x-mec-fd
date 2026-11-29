@@ -317,6 +317,31 @@
           </strong>
         </div>
 
+        <div class="metric">
+          <small>RTT (上一筆)</small>
+          <strong id="live-a-rtt"
+                  style="color:#60a5fa;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>MEC 處理時間</small>
+          <strong id="live-a-mec"
+                  style="color:#4ade80;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>模型推論時間</small>
+          <strong id="live-a-infer"
+                  style="color:#c084fc;">
+            &mdash;
+          </strong>
+        </div>
+
+
       </div>
     </div>
 
@@ -379,6 +404,31 @@
           </strong>
         </div>
 
+        <div class="metric">
+          <small>RTT (上一筆)</small>
+          <strong id="live-b-rtt"
+                  style="color:#60a5fa;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>MEC 處理時間</small>
+          <strong id="live-b-mec"
+                  style="color:#4ade80;">
+            &mdash;
+          </strong>
+        </div>
+
+        <div class="metric">
+          <small>模型推論時間</small>
+          <strong id="live-b-infer"
+                  style="color:#c084fc;">
+            &mdash;
+          </strong>
+        </div>
+
+
       </div>
     </div>
 
@@ -399,6 +449,13 @@
       &#9679; 危險
     </span>
   </div>
+
+  <p class="note">
+    RTT 為 UE 上一筆往返量測值，
+    由下一筆 BSM 夾帶至 MEC。
+    延遲指標為最新紀錄，
+    非歷史中位數。
+  </p>
 
   <p id="live-map-status"
      class="note"
@@ -1505,6 +1562,46 @@ async function loadLocalMonitorData() {
   return normalizeLiveSnapshot(data);
 }
 
+function getLiveRtt(record) {
+  if (!record) return null;
+
+  if (Object.prototype.hasOwnProperty.call(
+    record, "ue_prev_rtt_ms"
+  )) {
+    return record.ue_prev_rtt_ms;
+  }
+
+  return record.t_total_ms;
+}
+
+function formatLiveLatency(value) {
+  return typeof value === "number" &&
+         Number.isFinite(value) &&
+         value >= 0
+    ? value.toFixed(3) + " ms"
+    : "\u2014";
+}
+
+function renderLiveLatencyMetrics(node, record) {
+  const prefix = node.toLowerCase();
+
+  const values = {
+    rtt: getLiveRtt(record),
+    mec: record?.t_mec_ms,
+    infer: record?.t3_inference_ms
+  };
+
+  for (const [key, value] of Object.entries(values)) {
+    const element = document.getElementById(
+      `live-${prefix}-${key}`
+    );
+
+    if (element) {
+      element.textContent = formatLiveLatency(value);
+    }
+  }
+}
+
 function renderLocalMonitorData(data) {
   const riskNames = {
     "-1": "尚未判定",
@@ -1521,6 +1618,8 @@ function renderLocalMonitorData(data) {
   for (const node of ["A", "B"]) {
     const record = data.intersections[node];
     const prefix = node.toLowerCase();
+
+    renderLiveLatencyMetrics(node, record);
 
     const vehicleElement =
       document.getElementById(`local-${prefix}-vehicle`);
@@ -1614,8 +1713,9 @@ function renderLocalMonitorData(data) {
 
     statusElement.textContent =
       `風險：${risk}｜` +
-      `端到端：${formatLatency(record.t_total_ms)}｜` +
-      `推論：${formatLatency(record.t3_inference_ms)}`;
+      `RTT：${formatLiveLatency(getLiveRtt(record))}｜` +
+      `MEC：${formatLiveLatency(record.t_mec_ms)}｜` +
+      `推論：${formatLiveLatency(record.t3_inference_ms)}`;
   }
 
   const updatedElement =
@@ -1680,7 +1780,8 @@ function clearUnavailableMonitorData(reason) {
   for (const node of ["a", "b"]) {
     for (const key of [
       "count", "unclassified", "safe",
-      "caution", "danger", "unknown"
+      "caution", "danger", "unknown",
+      "rtt", "mec", "infer"
     ]) {
       const metric = document.getElementById(
         `live-${node}-${key}`
