@@ -67,18 +67,18 @@ ACCURACY = {
 CLOUD = {
     "id": "cloud",
     "title": "③ MEC vs 公有雲",
-    "source": "來源：11/27 實測，VM2 經學校網路對 AWS 區域端點建立 TCP 連線，15 次中位數",
-    "note": ("雲端端到端 = 5G 來回 0.7 ＋ 網際網路來回 ＋ 處理約 0.5 ms 估計；"
+    "source": "來源：VM2 建立 TCP 連線的時間；MEC 經 5G（11/30，20 次中位數），公有雲經學校網路對 AWS 區域端點（11/27，15 次中位數）",
+    "note": ("雲端端到端 = 5G 來回 0.8 ＋ 網際網路來回 ＋ 處理約 0.5 ms 估計；"
              "5G 核心網未接網際網路，雲端網路來回經學校網路量測。"),
     "rows": [
-        {"place": "MEC（本系統）", "rtt_ms": 0.7, "e2e_ms": 1.7, "e2e_estimated": False,
-         "e2e_text": "1.7 ms（實測）"},
-        {"place": "台北 AWS ap-east-2", "rtt_ms": 5.4, "e2e_ms": 6.6, "e2e_estimated": True,
-         "e2e_text": "約 6.6 ms（估計）"},
-        {"place": "東京 AWS ap-northeast-1", "rtt_ms": 39.3, "e2e_ms": 40.5, "e2e_estimated": True,
-         "e2e_text": "約 40.5 ms（估計）"},
-        {"place": "新加坡 AWS ap-southeast-1", "rtt_ms": 84.2, "e2e_ms": 85.0, "e2e_estimated": True,
-         "e2e_text": "約 85 ms（估計）"},
+        {"place": "MEC（本系統）", "rtt_ms": 0.8, "e2e_ms": 1.8, "e2e_estimated": False,
+         "e2e_text": "1.8 ms（實測）"},
+        {"place": "台北 AWS ap-east-2", "rtt_ms": 5.4, "e2e_ms": 6.7, "e2e_estimated": True,
+         "e2e_text": "約 6.7 ms（估計）"},
+        {"place": "東京 AWS ap-northeast-1", "rtt_ms": 39.3, "e2e_ms": 40.6, "e2e_estimated": True,
+         "e2e_text": "約 40.6 ms（估計）"},
+        {"place": "新加坡 AWS ap-southeast-1", "rtt_ms": 84.2, "e2e_ms": 85.5, "e2e_estimated": True,
+         "e2e_text": "約 85.5 ms（估計）"},
     ],
 }
 
