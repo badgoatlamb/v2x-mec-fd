@@ -19,7 +19,6 @@
 | 提前預警（號誌路口，規則與本作品都有警示的 259 件） | 平均早 2.0 秒（中位數 2.2 秒）；喊「危險」後 3 秒內真的出事 97.6% | 規則在危險發生後約 0.1 秒才警示 |
 | 警示往返延遲（現場 SUMO 經 free5GC 核心網，含推論） | 中位數約 1.8 ms，p95 約 2.6–3.1 ms | 網路往返（TCP 連線）：路口 MEC 0.8 ms、台北公有雲 5.4 ms、東京 39.3 ms |
 | 協同訓練（無號誌路口強烈警報召回） | 協同 5 輪後 83.8% | 單獨訓練 73.1% |
-| 新路口只有 5 分鐘當地資料（強烈警報召回，4 次平均） | 以協同模型為起點 63.1% | 從零開始 57.2% |
 | 路口間協作通訊量 | 每輪 24 KB | 傳送整個模型 189 KB |
 
 > 所有車流與危險標籤皆來自 SUMO 1.27.0 模擬，尚未以真實路口資料驗證。
@@ -54,7 +53,7 @@ for n in 101 102 103 104 105 106; do python -m training.events build --site b --
 python -m analysis.final_numbers                               # 各路口召回、誤報、精準度、規則對照
 python -m training.lead_time --node a                          # 提前預警 2.0 秒、97.6%
 
-# 4.（選做）重新訓練：會覆蓋 models/ 裡附上的權重；數字會非常接近，但不保證逐位相同
+# 4.（參考，交件版不需執行）重新訓練：會覆蓋 models/ 裡附上的權重，且結果隨 CPU／PyTorch 版本變動；文件所有數字都用附上的模型直接評估
 python -m training.train_local --node a && python -m training.train_local --node b   # 單獨訓練（round 0）
 python -m training.tune_fd run --alpha 0.5 --lr 1e-3           # 協同訓練 5 輪（兩節點在同一程式內按輪同步）
 python -m training.tune_fd select-events --split test --tags round0 alpha0.5_lr0.001   # 事件層級評估
@@ -85,7 +84,7 @@ python -m training.tune_fd select-events --split test --tags round0 alpha0.5_lr0
 | `sumo/` | 三個場景的設定檔、路網建置與驗收工具 |
 | `ue/` | UE 端傳送程式 |
 | `mec_app/` | MEC App：特徵、預測模型、兩段式警示、規則基準線、經驗交換端點 |
-| `training/` | 資料集建構、單獨訓練、協同訓練（軟標籤交換）、事件層級評估、新路口實驗 |
+| `training/` | 資料集建構、單獨訓練、協同訓練（軟標籤交換）、事件層級評估、新路口實驗（adapt.py，決賽未使用） |
 | `analysis/` | 作圖腳本 |
 | `deploy/` | 5G 平台與 MEC 部署腳本（VM 建置、free5GC、UERANSIM、OAI-MEP、Kong 路由） |
 | `tests/` | 自動化測試（`bash deploy/run_tests.sh`） |
