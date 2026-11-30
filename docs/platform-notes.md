@@ -434,7 +434,7 @@ repo 路徑：`https://gitlab.eurecom.fr/oai/orchestration/oai-mec/oai-mep.git`
 | sumo / netconvert | 1.27.0 |
 | sumo-data | **1.27.0**（必須鎖定，見 §7） |
 | 位置 | `~/v2x-mec-fd/.venv`（`SUMO_HOME` 由套件提供） |
-| 系統相依 | `libxrender1`、`libgl1`（無桌面的 cloud image 缺，連非 GUI 的 `sumo` 都需要） |
+| 系統相依 | `libatomic1`（netconvert）、`libx11-6`、`libxext6`、`libxrender1`、`libgl1`（無桌面的 cloud image 缺，連非 GUI 的 `sumo` 都需要；11/30 乾淨 ubuntu:22.04 容器實測） |
 
 **VM 經 NAT 下載 PyPI 只有約 50 KB/s**，138 MB 的 wheel 要等 45 分鐘以上。
 做法：在開發機以 `pip download --platform manylinux2014_x86_64 --python-version 3.10` 取得

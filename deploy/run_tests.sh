@@ -16,7 +16,10 @@ for t in tests/test_core.py tests/test_build_dataset.py \
          tests/test_recent.py tests/test_dash_server.py tests/test_make_replay.py tests/test_sender_ctl.py; do
   echo "=============================================================="
   echo ">>> $t"
-  if ! "$PY" "$t" 2>&1 | tail -n 4; then fail=1; fi
+  if out="$("$PY" "$t" 2>&1)"; then rc=0; else rc=1; fi
+  echo "$out" | tail -n 4
+  # 失敗時把每一項 FAIL 都印出來（tail 只看得到最後幾行）
+  if [[ $rc -ne 0 ]]; then echo "$out" | grep -E "^\s*FAIL" || true; fail=1; fi
 done
 echo "=============================================================="
 [[ $fail -eq 0 ]] && echo "全部測試通過" || { echo "有測試失敗"; exit 1; }

@@ -320,7 +320,7 @@ python -c "import traci, sumolib, numpy, yaml; print('OK')"
 |---|---|---|
 | `sumo : 無法辨識…` / `command not found: sumo` | 虛擬環境沒啟用 | 重新執行 2.4 的啟用指令，確認有 `(.venv)` |
 | macOS：`Library not loaded: ... libgdal...dylib` | `sumo-data` 版本不對 | `pip install sumo-data==1.27.0`（`requirements-student.txt` 已鎖定，照裝不會遇到） |
-| Ubuntu：`libXrender.so.1: cannot open shared object file` | 沒有桌面環境的伺服器缺圖形函式庫 | `sudo apt install -y libxrender1 libgl1` |
+| Ubuntu：`libXrender.so.1`／`libatomic.so.1`／`libX11.so.6: cannot open shared object file` | 沒有桌面環境的伺服器缺系統函式庫 | `sudo apt install -y --no-install-recommends libatomic1 libx11-6 libxext6 libxrender1 libgl1` |
 | macOS 執行 `sumo-gui`：`unable to open display` | 沒有裝 XQuartz | 2.1 節：裝 XQuartz，**登出再登入** |
 | `pip install` 很慢或逾時 | 網路 | 換個網路（例如手機熱點）再試 |
 | 版本不是 1.27.0 | 裝到別的版本 | `pip install -r requirements-student.txt --force-reinstall` |

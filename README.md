@@ -14,11 +14,12 @@
 
 | 指標 | 結果 | 對照 |
 |---|---|---|
-| 無號誌路口危險事件召回（注意等級，1,017 件獨立事件） | **99.2%** | 平台範例規則 30.8% |
-| 號誌路口危險事件召回（注意等級，336 件） | 98.2%，每次通過路口平均誤報 0.02 次 | — |
-| 提前預警（號誌路口，規則與本作品都有警示的 257 件） | 平均早 1.9 秒（中位數 2.2 秒） | 規則在危險發生後約 0.1 秒才警示 |
-| 警示往返延遲（經 free5GC 核心網，含推論） | 中位數 1.5 ms，99% 在 4 ms 內 | 公有雲網路往返：台北 6 ms（最慢 5% 達 36 ms）、東京 40 ms |
-| 新路口只有 5 分鐘當地資料（強烈警報召回，4 次重複） | 協同訓練起點 72% | 從零開始 52%（±15%） |
+| 無號誌路口危險事件召回（注意等級，1,017 件獨立事件） | **94.9%**，每次通過路口平均誤報 0.40 次 | 平台範例規則 30.8% |
+| 號誌路口危險事件召回（注意等級，336 件） | 97.9%，每次通過路口平均誤報 0.02 次 | 平台範例規則 80.7% |
+| 提前預警（號誌路口，規則與本作品都有警示的 259 件） | 平均早 2.0 秒（中位數 2.2 秒）；喊「危險」後 3 秒內真的出事 97.6% | 規則在危險發生後約 0.1 秒才警示 |
+| 警示往返延遲（現場 SUMO 經 free5GC 核心網，含推論） | 中位數約 1.8 ms，p95 約 2.6–3.1 ms | 網路往返（TCP 連線）：路口 MEC 0.8 ms、台北公有雲 5.4 ms、東京 39.3 ms |
+| 協同訓練（無號誌路口強烈警報召回） | 協同 5 輪後 83.8% | 單獨訓練 73.1% |
+| 新路口只有 5 分鐘當地資料（強烈警報召回，4 次平均） | 以協同模型為起點 63.1% | 從零開始 57.2% |
 | 路口間協作通訊量 | 每輪 24 KB | 傳送整個模型 189 KB |
 
 > 所有車流與危險標籤皆來自 SUMO 1.27.0 模擬，尚未以真實路口資料驗證。
@@ -26,22 +27,37 @@
 ## 資料來源與重現
 
 - **資料**：全部由 SUMO 模擬產生（場景檔在 `sumo/`），以 SSM 逐步量測 TTC／PET；未使用任何真實路口影像或個人資料。
-- **可重現**：場景檔、亂數種子與程式固定；已實測 Windows 與 Linux 產生的資料集逐筆相同；macOS 上僅 1 筆特徵值有 0.00006 的浮點捨入差異（37.6 萬筆中），標籤完全相同。
+- **可重現**：場景檔、亂數種子與程式固定；在不同平台重新產生的資料，樣本數、標籤與事件數相同，特徵值可能有末位浮點差（約 1e-6），不影響本文件任何數字。以附上的模型重跑評估，正確性與提前預警數字逐字相同（11/30 於乾淨 ubuntu:22.04 容器實測）。
 - **切分**：每個路口依時間切成 70%（訓練）／15%（校準警示門檻）／15%（測試）；無號誌路口另以 6 段不同亂數種子、從未用於訓練的車流評估。
 
-從頭重現（不需 5G 環境）：
+從頭重現（不需 5G 環境；以 Ubuntu 22.04 為例）：
 
 ```bash
+# 0. 系統套件（SUMO 的 netconvert／sumo 需要後面幾個函式庫）
+sudo apt install -y python3 python3-venv
+sudo apt install -y --no-install-recommends libatomic1 libx11-6 libxext6 libxrender1 libgl1
+
+# 1. Python 環境
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-student.txt
 source .venv/bin/activate
+bash deploy/run_tests.sh                                       # 自動化測試（13 個檔、592 項，不會改動附上的模型）
+
+# 2. 以 SUMO 重新產生資料（約 22 分鐘、1.5 GB；資料不隨程式附上）
 python sumo/build_networks.py                                  # 建路網與停止線
-for s in a b proxy; do python -m training.build_dataset collect --scenario $s; \
-                       python -m training.build_dataset build   --scenario $s; done
+for s in a b proxy; do python -m training.build_dataset collect --scenario $s;                        python -m training.build_dataset build   --scenario $s; done
 python -m training.make_proxy                                  # 公開參考資料（SHA-256 6e9a298e…）
+for s in a b; do for sp in val test; do python -m training.events build --site $s --split $sp; done; done   # 驗證／測試時段重播快取
+python -m analysis.final_numbers --collect                     # 錄 B 路口 6 段獨立車流（seed101–106）
+for n in 101 102 103 104 105 106; do python -m training.events build --site b --split seed$n; done
+
+# 3. 用附上的模型重現文件數字（逐字相同）
+python -m analysis.final_numbers                               # 各路口召回、誤報、精準度、規則對照
+python -m training.lead_time --node a                          # 提前預警 2.0 秒、97.6%
+
+# 4.（選做）重新訓練：會覆蓋 models/ 裡附上的權重；數字會非常接近，但不保證逐位相同
 python -m training.train_local --node a && python -m training.train_local --node b   # 單獨訓練（round 0）
 python -m training.tune_fd run --alpha 0.5 --lr 1e-3           # 協同訓練 5 輪（兩節點在同一程式內按輪同步）
 python -m training.tune_fd select-events --split test --tags round0 alpha0.5_lr0.001   # 事件層級評估
-bash deploy/run_tests.sh                                       # 自動化測試
 ```
 
 正式結果是在 5G 平台上以 `training.distill` 經 MEP Gateway（Kong）交換軟標籤跑出；單機以 `tune_fd` 模擬同一算法，
