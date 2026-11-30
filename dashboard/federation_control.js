@@ -84,12 +84,24 @@
 
         const model = identifyModel(data.model_weights);
 
-        const threshold = (
-            typeof data.danger_threshold === "number" &&
-            Number.isFinite(data.danger_threshold) &&
-            data.danger_threshold >= 0 &&
-            data.danger_threshold <= 1
-        ) ? data.danger_threshold : null;
+        // MEC 回傳兩段式門檻 {caution, danger}（舊版為單一數字），兩種都接受
+        const validTau = (v) => (
+            typeof v === "number" &&
+            Number.isFinite(v) && v >= 0 && v <= 1
+        );
+        const rawTau = data.danger_threshold;
+        let threshold = null;
+        if (validTau(rawTau)) {
+            threshold = { caution: null, danger: rawTau };
+        } else if (
+            rawTau && typeof rawTau === "object" &&
+            (validTau(rawTau.caution) || validTau(rawTau.danger))
+        ) {
+            threshold = {
+                caution: validTau(rawTau.caution) ? rawTau.caution : null,
+                danger: validTau(rawTau.danger) ? rawTau.danger : null
+            };
+        }
 
         return {
             nodeId: data.node_id ?? null,

@@ -29,7 +29,7 @@ case "${1:-}" in
      esac ;;
 esac
 
-vm1_units() { echo "free5gc mec-app-a mec-app-b v2x-vm1-boot v2x-dashboard"; }
+vm1_units() { echo "free5gc mec-app-a mec-app-b v2x-vm1-boot v2x-dashboard v2x-live-monitor"; }
 vm2_units() { echo "ueransim-gnb ueransim-ue ueransim-watchdog.timer"; }
 units() { [[ "$ROLE" == "vm1" ]] && vm1_units || vm2_units; }
 
@@ -158,10 +158,30 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
   ok "已寫入 v2x-dashboard.service"
+
+  # 面板即時資料：讀 logs/inference_{a,b}.jsonl，每 0.5 秒寫一次 dashboard/live.json（live_bridge/monitor.py）。
+  # 只從檔尾讀新資料，log 被改名或清空會自動從頭讀；live.json 已移出版控，不會擋 git pull。
+  sudo tee /etc/systemd/system/v2x-live-monitor.service >/dev/null <<EOF
+[Unit]
+Description=V2X dashboard live snapshot (inference log -> dashboard/live.json)
+After=mec-app-a.service mec-app-b.service
+
+[Service]
+Type=simple
+User=$(id -un)
+WorkingDirectory=${ROOT}
+ExecStart=${PY} live_bridge/monitor.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  ok "已寫入 v2x-live-monitor.service"
   bash "${ROOT}/deploy/run_all.sh" --stop >/dev/null 2>&1 || true   # 收掉 nohup 起的舊行程
   sudo systemctl daemon-reload
-  sudo systemctl enable mec-app-a mec-app-b v2x-vm1-boot v2x-dashboard >/dev/null 2>&1 || true
-  sudo systemctl restart v2x-dashboard
+  sudo systemctl enable mec-app-a mec-app-b v2x-vm1-boot v2x-dashboard v2x-live-monitor >/dev/null 2>&1 || true
+  sudo systemctl restart v2x-dashboard v2x-live-monitor
   sudo systemctl restart mec-app-a mec-app-b
   ok "MEC App A／B 已啟動"
   sudo systemctl restart v2x-vm1-boot

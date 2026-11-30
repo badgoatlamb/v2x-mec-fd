@@ -64,7 +64,14 @@
         elements.threshold.textContent =
             status.dangerThreshold === null
                 ? "\u2014"
-                : String(status.dangerThreshold);
+                : [
+                    status.dangerThreshold.caution === null
+                        ? null
+                        : "\u6ce8\u610f " + status.dangerThreshold.caution,
+                    status.dangerThreshold.danger === null
+                        ? null
+                        : "\u5371\u96aa " + status.dangerThreshold.danger
+                ].filter(Boolean).join("\uff5c");
 
         elements.ready.textContent =
             status.usable

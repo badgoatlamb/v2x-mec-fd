@@ -116,8 +116,12 @@ def send_one(client: httpx.Client, url: str, rec: dict, prev_rtt_ms: float | Non
     }
 
 
-def iter_replay(path, step_length: float, realtime: bool):
-    """重播 states.jsonl(.gz)，依 sim_time 分組逐步送出。"""
+def iter_replay(path, step_length: float, realtime: bool, from_time: float | None = None):
+    """重播 states.jsonl(.gz)，依 sim_time 分組逐步送出。
+
+    from_time 之前的時段直接略過、不放慢——否則 --realtime 配 --from-time 3068
+    會先空等約 5 分鐘才開始送。
+    """
     p = pathlib.Path(path)
     if not p.exists():
         raise SystemExit(f"{p} 不存在。請先執行 "
@@ -133,7 +137,7 @@ def iter_replay(path, step_length: float, realtime: bool):
             t = rec["sim_time"]
             if cur is not None and t != cur:
                 yield cur, batch
-                if realtime:
+                if realtime and (from_time is None or cur >= from_time):
                     time.sleep(step_length)
                 batch = []
             cur = t
@@ -200,7 +204,8 @@ def main(argv=None) -> int:
     out = pathlib.Path(a.out or config.path("logs", f"ue_{node}.jsonl"))
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    source = (iter_replay(a.replay, float(cfg["sumo"]["step_length"]), a.realtime)
+    source = (iter_replay(a.replay, float(cfg["sumo"]["step_length"]), a.realtime,
+                          a.from_time)
               if a.replay else
               iter_traci(cfg["nodes"][node]["scenario"], cfg, inter))
 

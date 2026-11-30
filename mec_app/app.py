@@ -34,6 +34,11 @@ from . import config, features as F, jsonlog, model as M, rule_baseline as R
 from .registry_client import RegistryClient
 from .window import NeighborTable, WindowStore
 
+# 推論是一次一筆、4.8 萬參數的小模型，多執行緒沒有好處；PyTorch 預設會用滿所有核心，
+# VM1 上兩個路口的 MEC App 各開 4 條執行緒搶 4 顆核心，兩路口同時跑時推論從 0.3 ms
+# 被拖到 50 ms 以上（115/11/30 實測）。固定每個 App 一條，可用 MEC_TORCH_THREADS 覆寫。
+torch.set_num_threads(int(os.environ.get("MEC_TORCH_THREADS", "1")))
+
 logging.basicConfig(
     level=os.environ.get("MEC_LOG_LEVEL", "INFO"),
     format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
