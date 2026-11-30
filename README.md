@@ -33,6 +33,7 @@
 
 ```bash
 # 0. 系統套件（SUMO 的 netconvert／sumo 需要後面幾個函式庫）
+sudo apt update
 sudo apt install -y python3 python3-venv
 sudo apt install -y --no-install-recommends libatomic1 libx11-6 libxext6 libxrender1 libgl1
 

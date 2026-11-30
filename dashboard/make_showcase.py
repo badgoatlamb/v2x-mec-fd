@@ -6,7 +6,7 @@
     python3 dashboard/make_showcase.py --load-test <路徑>/load_test_procs3.jsonl
 
 數字來源（不要自己重算或改數字）：
-  ① 模型準確度：交接包第 7 章（handoff_pkg/00_先看這份_決賽交接與日程.md）正式數字，寫死在下面
+  ① 模型準確度：python -m analysis.final_numbers 的結果（附上的模型直接評估），寫死在下面
   ② 車數與延遲：logs/load_test_20261127/load_test_procs3.jsonl（tools/load_test.py，11/27 經 5G 實測）
   ③ MEC vs 公有雲：11/27 實測（VM2 經學校網路對 AWS 區域端點 TCP 連線，15 次中位數），寫死在下面
 
@@ -41,7 +41,7 @@ CARS = [1, 5, 10, 20, 40, 60, 77]
 ACCURACY = {
     "id": "accuracy",
     "title": "① 模型準確度",
-    "source": "來源：決賽交接文件第 7 章正式數字（handoff_pkg/00_先看這份_決賽交接與日程.md）",
+    "source": "來源：python -m analysis.final_numbers（附上的模型直接評估；實驗室主機 11/29 重算、乾淨 ubuntu:22.04 容器 11/30 逐字重現）",
     "recall": {
         "title": "危險事件召回（注意等級）：模型 vs 傳統 TTC 規則",
         "unit": "%",
@@ -101,7 +101,7 @@ def load_section(path: pathlib.Path) -> dict:
     return {
         "id": "load",
         "title": "② 車數增加，延遲仍然穩定",
-        "source": ("來源：logs/load_test_20261127/load_test_procs3.jsonl（tools/load_test.py），"
+        "source": ("來源：實驗室 11/27 經 5G 實測（工具 tools/load_test.py；原始紀錄 load_test_procs3.jsonl 未隨程式附上），"
                    "11/27 經 5G 實測，路口 A 真實車流，每個車數 20 秒"),
         "note": LOAD_NOTE,
         "x": {"label": "同時在路口的車數", "unit": "台", "values": CARS},

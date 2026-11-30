@@ -19,7 +19,7 @@ for t in tests/test_core.py tests/test_build_dataset.py \
   if out="$("$PY" "$t" 2>&1)"; then rc=0; else rc=1; fi
   echo "$out" | tail -n 4
   # 失敗時把每一項 FAIL 都印出來（tail 只看得到最後幾行）
-  if [[ $rc -ne 0 ]]; then echo "$out" | grep -E "^\s*FAIL" || true; fail=1; fi
+  if [[ $rc -ne 0 ]]; then echo "$out" | grep -E "^\s*FAIL\s" || true; fail=1; fi
 done
 echo "=============================================================="
 [[ $fail -eq 0 ]] && echo "全部測試通過" || { echo "有測試失敗"; exit 1; }
