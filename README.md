@@ -65,6 +65,8 @@ python -m training.tune_fd select-events --split test --tags round0 alpha0.5_lr0
 
 完整 5G 環境（free5GC v4.1.0、UERANSIM v3.2.7、gtp5g v0.9.16、OAI-MEP）由 `deploy/` 腳本從原始碼建置於兩台 Ubuntu 22.04 VM，
 步驟見 [docs/platform-notes.md](docs/platform-notes.md)。
+`deploy/install_gtp5g.sh` 編譯完會以 `apt-mark hold` 鎖住目前核心：gtp5g 只對編譯時的核心有效，自動更新換核心後重開機 5G 會斷。
+VM 帳號預設 `v2x`（`provision_vms.sh` 的 `VM_USER`），改用其他帳號時，`tools/` 的安裝腳本也要帶同一個 `VM_USER`。
 
 ## 初賽必交項目對照
 
