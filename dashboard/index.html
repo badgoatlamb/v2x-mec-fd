@@ -1557,9 +1557,25 @@ async function loadLocalMonitorData() {
     throw new Error("Live monitor HTTP " + response.status);
   }
 
+  // 以伺服器（VM1）的時鐘判斷快照新舊，不依賴瀏覽器本機時間：
+  // live.json 的 updated_at 由 VM1 寫入，回應的 Date 標頭也來自 VM1，兩者同一個時鐘。
+  // 會場筆電時間不準時，原本 3 秒容許值會讓面板整片判為過期（115/12/01 學生實測遇到）。
+  const serverDate = Date.parse(response.headers.get("Date") || "");
+  if (Number.isFinite(serverDate)) {
+    // Date 標頭只到秒（無條件捨去），補 0.5 秒取中間值
+    serverClockOffsetMs = serverDate + 500 - Date.now();
+  }
+
   const data = await response.json();
 
   return normalizeLiveSnapshot(data);
+}
+
+// 伺服器時鐘 − 瀏覽器時鐘（毫秒）；取不到 Date 標頭時為 0，即退回用本機時間
+var serverClockOffsetMs = 0;
+
+function serverNow() {
+  return Date.now() + serverClockOffsetMs;
 }
 
 function getLiveRtt(record) {
@@ -1744,7 +1760,7 @@ function checkSnapshotFreshness(
     };
   }
 
-  const ageSeconds = (Date.now() - timestamp) / 1000;
+  const ageSeconds = (serverNow() - timestamp) / 1000;
 
   if (ageSeconds < -5) {
     return {
