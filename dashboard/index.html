@@ -1953,7 +1953,7 @@ function renderShowcase(data) {
     const box = scEl("div", { class: "sc-section" }, body);
     scHeading(box, load.title, [
       load.note,
-      "兩張圖的 y 軸範圍不同（左 0–6 ms、右 0–100 ms），左圖的藍色虛線在右圖也有，方便對照。"]);
+      load.axis_note || ""]);
     const row = scEl("div", { class: "sc-row" }, box);
     for (const ch of load.charts) scLineChart(row, load.x, ch);
     const keys = [];

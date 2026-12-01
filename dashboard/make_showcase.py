@@ -35,8 +35,6 @@ import pathlib
 from datetime import datetime, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
-DEFAULT_LOAD = HERE.parents[1] / "logs" / "load_test_20261127" / "load_test_procs3.jsonl"
-CARS = [1, 5, 10, 20, 40, 60, 77]
 
 ACCURACY = {
     "id": "accuracy",
@@ -52,12 +50,11 @@ ACCURACY = {
         ],
     },
     "cards": [
-        {"label": "比規則提前預警（A，259 件）", "value": "平均 2.0 秒", "detail": "中位數 2.2 秒"},
-        {"label": "A 強烈警報精準度", "value": "92.1%", "detail": "號誌路口 A"},
-        {"label": "B 強烈警報召回／精準度", "value": "83.8%／47.3%", "detail": "無號誌路口 B"},
-        {"label": "協同開關（B）：強烈警報召回", "value": "73.1% → 83.8%", "detail": "單獨 → 協同"},
-        {"label": "每輪交換量 vs 整個模型", "value": "24 KB vs 189 KB",
-         "detail": "只交換軟標籤，不交換原始車流"},
+        {"label": "比規則提早預警（號誌路口 A）", "value": "平均 2.0 秒", "detail": "規則平均在危險發生後約 0.1 秒才警示"},
+        {"label": "紅燈精準度（A／B）", "value": "92.1%／47.3%", "detail": "紅燈警示中確實是危險的比例；B 以側向交叉衝突為主，較難預測"},
+        {"label": "誤報（A／B）", "value": "0.02／0.40 次", "detail": "每台車通過路口，平均收到的誤報次數"},
+        {"label": "協同訓練前後（B 紅燈召回）", "value": "73.1% → 83.8%", "detail": "B 的訓練資料只有 A 的約四分之一"},
+        {"label": "協同訓練每輪交換量", "value": "24 KB", "detail": "2,000 筆公開參考路口資料 × 3 個機率（安全／注意／危險）"},
     ],
 }
 
@@ -79,66 +76,48 @@ CLOUD = {
     ],
 }
 
-LOAD_NOTE = ("錯開送：每台車在 0.1 秒內各自時間點送，較接近真實。同一瞬間全送是最壞情況，"
-             "排隊主要在測試端與 HTTP 路徑，MEC 處理一直維持 0.4–0.6 ms。"
-             "測試工具本身比一般 sender 多約 1.5 ms。")
+CARS = [1, 20, 40, 77, 100, 120, 150]
 
-
-def load_section(path: pathlib.Path) -> dict:
-    rows = {}
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            if line.strip():
-                r = json.loads(line)
-                rows[(r["mode"], r["cars"])] = r
-    missing = [(m, n) for m in ("spread", "burst") for n in CARS if (m, n) not in rows]
-    if missing:
-        raise SystemExit(f"{path} 缺少：{missing}")
-
-    def col(mode, key):
-        return [rows[(mode, n)][key] for n in CARS]
-
-    return {
-        "id": "load",
-        "title": "② 車數增加，延遲仍然穩定",
-        "source": ("來源：實驗室 11/27 經 5G 實測（工具 tools/load_test.py；原始紀錄 load_test_procs3.jsonl 未隨程式附上），"
-                   "11/27 經 5G 實測，路口 A 真實車流，每個車數 20 秒"),
-        "note": LOAD_NOTE,
-        "x": {"label": "同時在路口的車數", "unit": "台", "values": CARS},
-        "charts": [
-            {"title": "錯開送（較接近真實）", "y_label": "延遲", "y_unit": "ms", "y_max": 6,
-             "series": [
-                 {"key": "spread_p95", "label": "端到端 p95", "short": "端到端 p95", "style": "spread-p95",
-                  "values": col("spread", "t_total_p95")},
-                 {"key": "spread_p50", "label": "端到端中位數", "short": "端到端中位數", "style": "spread",
-                  "values": col("spread", "t_total_p50")},
-                 {"key": "mec_p50", "label": "MEC 處理中位數", "short": "MEC 處理中位數", "style": "mec",
-                  "values": col("spread", "mec_p50")},
-             ]},
-            {"title": "對照：同一瞬間全送（最壞情況）", "y_label": "延遲", "y_unit": "ms", "y_max": 100,
-             "series": [
-                 {"key": "burst_p95", "label": "同一瞬間全送 端到端 p95", "short": "全送 p95", "style": "burst",
-                  "values": col("burst", "t_total_p95")},
-                 {"key": "spread_p95", "label": "錯開送 端到端 p95", "short": "錯開送 p95", "style": "spread-p95",
-                  "values": col("spread", "t_total_p95")},
-                 {"key": "burst_mec_p50", "label": "MEC 處理中位數", "short": "MEC 處理中位數", "style": "mec",
-                  "values": col("burst", "mec_p50")},
-             ]},
-        ],
-    }
+LOAD = {
+    "id": "load",
+    "title": "② 車數與延遲（實驗室經 5G、Raspberry Pi 5）",
+    "source": ("來源：實驗室 12/01 經 5G 實測（tools/load_test.py，3 個程式錯開送，每個車數 20 秒，共約 10 萬則、0 失敗；"
+               "100 台以上用車最多的一段車流）；Raspberry Pi 5 為 11/30 同一模型、同一支 MEC App 實測"),
+    "note": ("每台車每 0.1 秒送一則。MEC 處理（找衝突車＋特徵＋推論）每次只處理一台車，幾乎不隨車數變；"
+             "120 台以上變慢的是傳輸與排隊。測試工具本身比一般 sender 多約 1.5 ms。"),
+    "axis_note": "左圖 y 軸 0–70 ms、右圖 0–2 ms。Pi 5 的數字是在 Pi 本機量的 MEC 處理時間（不經 5G）。",
+    "x": {"label": "同時在路口的車數", "unit": "台", "values": CARS},
+    "charts": [
+        {"title": "實驗室：經 5G 端到端與 MEC 處理", "y_label": "延遲", "y_unit": "ms", "y_max": 70,
+         "series": [
+             {"key": "spread_p95", "label": "端到端 p95", "short": "端到端 p95", "style": "spread-p95",
+              "values": [3.64, 3.78, 3.97, 4.75, 8.35, 20.88, 66.8]},
+             {"key": "spread_p50", "label": "端到端中位數", "short": "端到端中位數", "style": "spread",
+              "values": [3.35, 2.95, 2.88, 3.19, 3.35, 7.77, 29.5]},
+             {"key": "mec_p50", "label": "實驗室 MEC 處理中位數", "short": "MEC 處理中位數", "style": "mec",
+              "values": [0.584, 0.489, 0.491, 0.551, 0.582, 0.618, 0.663]},
+         ]},
+        {"title": "MEC 處理時間：實驗室 VM vs Raspberry Pi 5", "y_label": "延遲", "y_unit": "ms", "y_max": 2,
+         "series": [
+             {"key": "mec_p50", "label": "實驗室 MEC 處理中位數", "short": "實驗室 VM", "style": "mec",
+              "values": [0.584, 0.489, 0.491, 0.551, 0.582, 0.618, 0.663]},
+             {"key": "pi_mec_p50", "label": "Raspberry Pi 5 MEC 處理中位數", "short": "Pi 5", "style": "burst",
+              "values": [1.593, 1.482, 1.372, 1.405, 1.454, 1.459, 1.53]},
+         ]},
+    ],
+}
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--load-test", default=str(DEFAULT_LOAD), help="load_test_procs3.jsonl 路徑")
     ap.add_argument("--out", default=str(HERE / "showcase.json"))
     a = ap.parse_args(argv)
     data = {
         "version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "generated_by": "dashboard/make_showcase.py",
-        "sections": [ACCURACY, load_section(pathlib.Path(a.load_test)), CLOUD],
+        "sections": [ACCURACY, LOAD, CLOUD],
     }
     pathlib.Path(a.out).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n",
                                    encoding="utf-8")
