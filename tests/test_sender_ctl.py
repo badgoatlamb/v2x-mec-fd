@@ -7,7 +7,7 @@
   * 收到 SIGINT 時印「送出 N 筆」摘要再結束
 測 start／status／stop、start 時先停舊的、SIGINT 後摘要有寫、子行程被收掉、權杖錯 401、
 未知 id 404、啟動即死的錯誤回報、手動開的 sender 偵測與停止、不會比對到自己、服務重啟後仍認得。
-只在 aelab3 Docker 跑。
+在開發機或 Docker 跑（bash deploy/run_tests.sh）。
 """
 from __future__ import annotations
 

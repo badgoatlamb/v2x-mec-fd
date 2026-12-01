@@ -34,7 +34,7 @@ sender-ctl 重啟時不會殺掉正在跑的 sender。本服務把自己啟動�
 （或 -m ue.sumo_ue_sender）」的行程；bash -c "…sumo_ue_sender.py…"、pgrep、ssh 指令列等
 都不算（不會比對到自己的 shell，見工作日誌 pgrep -f 的教訓）。
 
-啟動（VM2，systemd 見 car_race tools/install_sender_ctl.sh）：
+啟動（VM2，systemd 見 tools/install_sender_ctl.sh）：
     SENDER_CTL_TOKEN=… .venv/bin/python -m uvicorn ue.sender_ctl:app --host 192.168.113.132 --port 5020
 
 環境變數：

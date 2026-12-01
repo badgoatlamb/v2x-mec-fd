@@ -1,13 +1,12 @@
 """產生面板「成果展示」模式的靜態資料 dashboard/showcase.json（待處理 #22，2026-11-28）。
 
-只用標準函式庫。在 aelab3 跑（要讀 car_race/logs 裡 11/27 的同時湧入實測結果）：
+只用標準函式庫，在專案根目錄執行：
 
     python3 dashboard/make_showcase.py
-    python3 dashboard/make_showcase.py --load-test <路徑>/load_test_procs3.jsonl
 
 數字來源（不要自己重算或改數字）：
   ① 模型準確度：python -m analysis.final_numbers 的結果（附上的模型直接評估），寫死在下面
-  ② 車數與延遲：logs/load_test_20261127/load_test_procs3.jsonl（tools/load_test.py，11/27 經 5G 實測）
+  ② 車數與延遲：12/01 經 5G 實測（tools/load_test.py）與 11/30 Raspberry Pi 5 實測，寫死在下面
   ③ MEC vs 公有雲：11/27 實測（VM2 經學校網路對 AWS 區域端點 TCP 連線，15 次中位數），寫死在下面
 
 showcase.json 結構（version 1）：

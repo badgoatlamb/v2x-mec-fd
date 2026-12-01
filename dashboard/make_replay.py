@@ -1,10 +1,10 @@
 """把 record_live 錄下的 MEC 推論紀錄轉成面板「歷史回放」模式讀的精簡 JSON。
 
-用法（在 aelab3 上執行；只用標準函式庫，不需要 Docker 或 .venv）：
+用法（在專案根目錄執行；只用標準函式庫，不需要 Docker 或 .venv）：
 
     python3 dashboard/make_replay.py <錄製資料夾> -o dashboard/replay_live_YYYYMMDD.json
 
-錄製資料夾由 car_race 的 tools/record_live.sh 產生，需要 recent_a.jsonl.gz、recent_b.jsonl.gz、
+錄製資料夾由 tools/record_live.sh 產生，需要 recent_a.jsonl.gz、recent_b.jsonl.gz、
 meta.json（live.jsonl.gz 不用）。輸出檔名要符合 replay_live_YYYYMMDD.json，匯聚服務才會提供
 （server.py 的白名單）；前端在 index.html 的 PLAYBACK_FILES 陣列加一筆即可選到。
 

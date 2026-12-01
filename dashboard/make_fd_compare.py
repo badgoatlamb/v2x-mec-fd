@@ -4,11 +4,10 @@
 A 單獨訓練（第 0 輪）漏掉、聯邦蒸餾後（第 5 輪）抓到、而且 B 路口的模型（第 0 輪）本來就抓得到的 5 件，
 每件取事件前 6 秒到後 1.5 秒、每 0.1 秒一格，畫面內所有車在三個模型下的危險機率與等級。
 
-只在 aelab3 Docker 跑（要 torch 與 data/replay_a_test.npz）：
+在專案根目錄執行（要 torch 與 data/replay_a_test.npz，見 README「從頭重現」第 2 段）：
 
-    cd ~/badgoat/car_race
-    docker compose run --rm dev python dashboard/make_fd_compare.py
-    docker compose run --rm dev python dashboard/make_fd_compare.py --check   # 只做一致性檢查，不寫檔
+    python dashboard/make_fd_compare.py
+    python dashboard/make_fd_compare.py --check   # 只做一致性檢查，不寫檔
 
 只讀，不改任何模型、門檻、資料或 training/events.py。
 

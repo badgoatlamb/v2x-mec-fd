@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # install_sender_ctl.sh：安裝 #23 網頁控制 sender（VM2 sender-ctl.service ＋ VM1 mec-dash 權杖 drop-in）
 #
-# 在 aelab3 上執行：bash ~/badgoat/car_race/tools/install_sender_ctl.sh
+# 在實體主機上執行：bash tools/install_sender_ctl.sh
 #   1. 同步 ue/sender_ctl.py 到 VM2（只這個檔，不動 sumo_ue_sender.py）
 #   2. 權杖：VM2 已有 /etc/v2x/sender_ctl.env 就沿用，沒有就用 secrets.token_hex(16) 產生；
 #      寫到 VM2 與 VM1 的 /etc/v2x/sender_ctl.env（600，owner v2x）。權杖只經 ssh stdin 傳，
-#      不落在 aelab3、不進 git、不印出來
+#      不落在實體主機、不進 git、不印出來
 #   3. VM2：sender-ctl.service（只聽 192.168.113.132:5020、KillMode=process、Restart=on-failure、enable --now）
 #   4. VM1：mec-dash drop-in（EnvironmentFile=/etc/v2x/sender_ctl.env）；這步「不」重啟 mec-dash
 #      （部署新的 server.py 時再一起重啟，見完成報告）

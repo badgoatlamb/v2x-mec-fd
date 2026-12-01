@@ -87,6 +87,8 @@ python -m training.tune_fd select-events --split test --tags round0 alpha0.5_lr0
 | `mec_app/` | MEC App：特徵、預測模型、兩段式警示、規則基準線、經驗交換端點 |
 | `training/` | 資料集建構、單獨訓練、協同訓練（軟標籤交換）、事件層級評估、新路口實驗（adapt.py，決賽未使用） |
 | `analysis/` | 作圖腳本 |
+| `pico/` | Pico 2 W 車機示意：`main.py`（LCD 1602＋LED 韌體）、`bridge.py`（筆電讀面板選的車，經 USB 送給 Pico） |
+| `tools/` | sender 控制服務安裝（`install_sender_ctl.sh`）、教材健康檢查 App（`install_mec_health.sh`）、歷史回放錄製（`record_live.sh`）、車數壓力測試（`load_test.py`）、Raspberry Pi 5 量測（`pi_bench/`） |
 | `deploy/` | 5G 平台與 MEC 部署腳本（VM 建置、free5GC、UERANSIM、OAI-MEP、Kong 路由） |
 | `tests/` | 自動化測試（`bash deploy/run_tests.sh`） |
 | `docs/` | 規格書（SPEC.md）、平台建置紀錄、AI 使用揭露、學生操作手冊 |

@@ -8,7 +8,7 @@
   auto          不用選車：讀 GET /api/live，自動跟隨下一台變成注意／危險的車
   demo          不連網：綠 → 黃 → 紅 輪流，測接線用
 
-用法（先開通道：ssh -N -L 8080:172.16.6.100:80 lab3-vm1-nat）：
+用法（先開通道：ssh -N -L 8080:172.16.6.100:80 <可連到 VM1 的 SSH 主機>）：
   python bridge.py                     # focus
   python bridge.py --mode auto --node A
   python bridge.py --mode demo
