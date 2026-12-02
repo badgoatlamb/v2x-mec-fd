@@ -14,6 +14,7 @@ for t in tests/test_core.py tests/test_build_dataset.py \
          tests/test_app.py tests/test_pipeline.py tests/test_integration.py \
          tests/test_student_guide.py tests/test_lead_time.py tests/test_tune_fd.py tests/test_events.py \
          tests/test_recent.py tests/test_dash_server.py tests/test_make_replay.py tests/test_sender_ctl.py; do
+  [[ -f "$t" ]] || continue   # 繳交包不含學生手冊與其測試
   echo "=============================================================="
   echo ">>> $t"
   if out="$("$PY" "$t" 2>&1)"; then rc=0; else rc=1; fi

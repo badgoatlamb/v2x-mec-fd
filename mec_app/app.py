@@ -45,7 +45,7 @@ log = logging.getLogger("mec_app")
 RISK_NAMES = {0: "safe", 1: "caution", 2: "danger"}
 
 # 第 ⑦ 步的記憶體環形緩衝大小。每秒約 150 筆 → 5000 筆約可撐 30 秒以上，
-# 匯聚服務每 0.5 秒輪詢一次，暫停或重啟 30 秒內回來都接得上（面板架構_討論紀錄.md 第 1 節）。
+# 匯聚服務每 0.5 秒輪詢一次，暫停或重啟 30 秒內回來都接得上。
 RECENT_MAXLEN = int(os.environ.get("MEC_RECENT_MAXLEN", "5000"))
 _ROUND_RE = re.compile(r"round_(\d+)$")
 

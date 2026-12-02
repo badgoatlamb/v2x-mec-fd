@@ -1,4 +1,4 @@
-"""MEC App 第 ⑦ 步與 GET /recent 的測試（面板架構_討論紀錄.md U3）。
+"""MEC App 第 ⑦ 步與 GET /recent 的測試。
 
 驗證：seq 遞增、since 過濾、limit、gap 計算、緩衝滿了丟最舊、欄位齊全，
 以及「回給 UE 的內容與原本完全相同」（第 ⑦ 步不能改到 ①～⑥）。

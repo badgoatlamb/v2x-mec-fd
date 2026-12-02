@@ -34,3 +34,4 @@ delivery_*.zip
 # macOS
 .DS_Store
 dashboard/replay_live_*.json
+dist/

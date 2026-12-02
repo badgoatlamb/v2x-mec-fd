@@ -40,7 +40,7 @@ sudo apt install -y --no-install-recommends libatomic1 libx11-6 libxext6 libxren
 # 1. Python 環境
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-student.txt
 source .venv/bin/activate
-bash deploy/run_tests.sh                                       # 自動化測試（13 個檔、592 項，不會改動附上的模型）
+bash deploy/run_tests.sh                                       # 自動化測試（不會改動附上的模型）
 
 # 2. 以 SUMO 重新產生資料（約 22 分鐘、1.5 GB；資料不隨程式附上）
 python sumo/build_networks.py                                  # 建路網與停止線
@@ -68,17 +68,92 @@ python -m training.tune_fd select-events --split test --tags round0 alpha0.5_lr0
 `deploy/install_gtp5g.sh` 編譯完會以 `apt-mark hold` 鎖住目前核心：gtp5g 只對編譯時的核心有效，自動更新換核心後重開機 5G 會斷。
 VM 帳號預設 `v2x`（`provision_vms.sh` 的 `VM_USER`），改用其他帳號時，`tools/` 的安裝腳本也要帶同一個 `VM_USER`。
 
-## 初賽必交項目對照
+## 決賽：作品設計與測試文件對照
 
-| 競賽要求 | 位置 |
+| 文件項目 | 本專案位置 |
 |---|---|
-| 1. 交通情境模擬器設定檔與說明 | `sumo/intersection_a`、`sumo/intersection_b`、`sumo/proxy_public`；說明見企劃書第四章（二）、[docs/STUDENT_GUIDE.md](docs/STUDENT_GUIDE.md) 第 4–5 章 |
-| 2. UE 端資料傳送程式簡介 | [`ue/sumo_ue_sender.py`](ue/sumo_ue_sender.py)（檔頭說明；支援 SUMO 即時與重播兩種模式，綁定 `uesimtun0` 確保經過 5G 核心網） |
-| 3. MEC V2X App 程式簡介 | [`mec_app/app.py`](mec_app/app.py)（推論與經驗交換端點）、[`mec_app/features.py`](mec_app/features.py)（特徵）、[`mec_app/model.py`](mec_app/model.py)（模型與兩段式判定） |
-| 4. API 與資料格式說明 | 企劃書第四章（三）；[docs/SPEC.md](docs/SPEC.md) §5.1（上行訊息）、§7.2（交換介面）、§8.4（紀錄格式） |
-| 5. Demo 影片或執行成果 | 企劃書第四章（四）實測成果與圖 1–4 |
-| 6. 實驗 log 與效能分析圖表 | `results/`（實驗紀錄樣本）；評估與作圖程式：`training/events.py`、`training/lead_time.py`、`training/evaluate.py`、`analysis/` |
-| 7. 簡短技術報告 | 提案企劃書；技術細節見 [docs/SPEC.md](docs/SPEC.md) |
+| 1. 程式簡介 | 本 README 開頭與「目錄」；系統設計見 [docs/SPEC.md](docs/SPEC.md)（架構、資料格式、模型、協同協定） |
+| 2. 安裝說明與流程 | 「資料來源與重現」第 0、1 段（單機）；5G 平台見下方「5G 平台部署」與 [docs/platform-notes.md](docs/platform-notes.md) |
+| 3. 相關套件與版本 | `requirements.txt`（最低版本）、`requirements-lock.txt`（展示環境逐一版本：Python 3.10.12、torch 2.14.1 CPU、fastapi 0.143.0…）、`requirements-student.txt`（SUMO 1.27.0）、`deploy/versions.env`（5G 元件版本） |
+| 4. 執行方法說明 | 下方「執行方法」 |
+| 5. 預期執行成果與範例 | 下方「範例」 |
+
+### 執行方法
+
+本作品不使用 `.env`；共用設定在 `config.yaml`（路口、連接埠、MEP Gateway 路由、模型與門檻路徑），執行期以環境變數調整：
+
+| 程式 | 啟動 | 主要環境變數／參數 |
+|---|---|---|
+| MEC App（每路口一個） | `MEC_NODE=a python -m uvicorn mec_app.app:app --host 172.16.6.10 --port 5002`（B：`MEC_NODE=b`、5003） | `MEC_NODE`、`OMP_NUM_THREADS=1`（推論只用 1 條執行緒，兩路口同時運作不互搶）、`MEC_RECENT_MAXLEN` |
+| UE 傳送（VM2） | `python ue/sumo_ue_sender.py --intersection A\|B --interface uesimtun0 [--replay 檔案 \| --sumocfg demo.sumocfg --scale 0.3] [--pace\|--realtime]` | `--target` 改送其他位址；`--no-report` 不回報端到端延遲給面板 |
+| 匯聚服務＋面板 | `python -m uvicorn dashboard.server:app --host 172.16.6.10 --port 5010`，瀏覽 `http://<MEP Gateway>/mec/dash/` | `DASH_UPSTREAM`（預設經 Kong 的 `/mec/v2x/{node}`）、`DASH_NODES`、`SENDER_CTL_URL`、`SENDER_CTL_TOKEN` |
+| sender 控制（VM2） | `SENDER_CTL_TOKEN=… python -m uvicorn ue.sender_ctl:app --host <VM2> --port 5020`（安裝：`tools/install_sender_ctl.sh`） | 面板按鈕啟動／停止現場 SUMO |
+| Pico 2 W 展示 | 韌體 `pico/main.py` 燒進 Pico；筆電執行 `python pico/bridge.py`（`--mode auto --node A`、`--mode demo`） | `--port` 指定 USB 埠 |
+| Raspberry Pi 5 量測 | 見 [tools/pi_bench/README.md](tools/pi_bench/README.md) | — |
+| 自動化測試 | `bash deploy/run_tests.sh` | — |
+
+MEC App 介面：`POST /bsm`（車輛訊息→風險與警示）、`GET /recent`（面板輪詢）、`GET /status`（目前模型與門檻）、
+`POST /model/select?round=0|5`（切換協同前後模型）、`GET /logits`（協同訓練交換的軟標籤）、`GET /healthz`。
+
+### 5G 平台部署
+
+兩台 Ubuntu 22.04 VM（VM1：free5GC＋OAI-MEP／Kong＋MEC App；VM2：UERANSIM＋SUMO＋UE），由 `deploy/` 腳本從原始碼建置：
+
+```bash
+bash deploy/provision_vms.sh        # 實體主機以 KVM/libvirt 建兩台 VM（已有 VM 可略過）
+bash deploy/setup_vm1.sh            # VM1：gtp5g、free5GC、OAI-MEP／Kong、DNAT（--check-only 只檢查）
+bash deploy/setup_vm2.sh            # VM2：UERANSIM、SUMO
+bash deploy/kong_routes.sh          # MEP Gateway 路由
+bash deploy/install_services.sh     # 開機自動啟動：核心網、MEC App
+bash deploy/install_mec_dash.sh     # 匯聚服務與面板
+```
+
+### 範例
+
+繳交 ZIP 內附部署中的模型（`models/{a,b}`：協同後 `current.pt`＝`round_5.pt`、單獨訓練 `round_0.pt`、各自的警示門檻 `thresholds.json`），
+以及兩路口測試時段 600 秒的重播車流（`examples/replay_{a,b}.jsonl.gz`，模擬時間 3068–3668 秒），不需要 SUMO 與 5G 就能跑範例一～三。
+
+**範例一：單機跑路口預警（約 1 分鐘）**
+
+```bash
+MEC_NODE=b .venv/bin/python -m uvicorn mec_app.app:app --host 127.0.0.1 --port 5003 &
+.venv/bin/python ue/sumo_ue_sender.py --intersection B --target http://127.0.0.1:5003 \
+    --replay examples/replay_b.jsonl.gz --limit 5000 --no-report
+```
+
+預期輸出（12/02 在筆電實測）：`送出 5,000 筆（失敗 0）`、端到端延遲中位數約 0.8 ms（本機，不經 5G）。
+逐筆結果在 `logs/ue_b.jsonl`（`risk_pred`：0 安全、1 注意、2 危險；`t2_features_ms`、`t3_inference_ms` 為 MEC 內分段時間），
+這 5,000 筆的判定為安全 4,954、注意 45、危險 1。
+
+**範例二：協同前後的模型對照（接續範例一）**
+
+```bash
+curl -X POST "http://127.0.0.1:5003/model/select?round=0"    # 換成單獨訓練的模型（門檻 注意 0.61｜危險 0.97）
+rm logs/ue_b.jsonl && .venv/bin/python ue/sumo_ue_sender.py --intersection B --target http://127.0.0.1:5003 \
+    --replay examples/replay_b.jsonl.gz --limit 5000 --no-report
+curl -X POST "http://127.0.0.1:5003/model/select?round=5"    # 換回協同 5 輪後的模型（門檻 注意 0.89｜危險 0.99）
+```
+
+同一段車流，單獨訓練的模型判定注意 153、危險 0；協同後為注意 45、危險 1：協同後的模型提醒更集中。
+
+**範例三：單機看監控面板**
+
+```bash
+DASH_NODES=b DASH_UPSTREAM=http://127.0.0.1:5003 .venv/bin/python -m uvicorn dashboard.server:app --host 127.0.0.1 --port 5010 &
+.venv/bin/python ue/sumo_ue_sender.py --intersection B --target http://127.0.0.1:5003 --replay examples/replay_b.jsonl.gz --realtime --no-report
+```
+
+瀏覽 `http://127.0.0.1:5010/`：「即時（MEC）」頁的路口 B 依真實時間顯示車輛、風險顏色、MEC 處理時間與累計告警（路口 A 未啟動，顯示沒有資料）。
+
+**範例四：5G 平台上兩路口即時運作（VM2）**
+
+```bash
+python ue/sumo_ue_sender.py --intersection A --interface uesimtun0 --replay examples/replay_a.jsonl.gz --realtime &
+python ue/sumo_ue_sender.py --intersection B --interface uesimtun0 --replay examples/replay_b.jsonl.gz --realtime
+```
+
+或在面板按「現場 SUMO」由 sender 控制服務啟動。車輛訊息經 free5GC 核心網送到 MEC，面板即時顯示端到端延遲；
+實測警示往返中位數約 1.8 ms、p95 約 2.6–3.1 ms（見「主要結果」）。
 
 ## 目錄
 
@@ -87,13 +162,15 @@ VM 帳號預設 `v2x`（`provision_vms.sh` 的 `VM_USER`），改用其他帳號
 | `sumo/` | 三個場景的設定檔、路網建置與驗收工具 |
 | `ue/` | UE 端傳送程式 |
 | `mec_app/` | MEC App：特徵、預測模型、兩段式警示、規則基準線、經驗交換端點 |
+| `dashboard/` | 匯聚服務 `server.py`（輪詢各路口 MEC、提供面板 API）與監控面板 `index.html`；回放與成果展示資料產生器 |
+| `models/`、`examples/` | 部署中的模型與門檻、範例重播車流（繳交 ZIP 內附） |
 | `training/` | 資料集建構、單獨訓練、協同訓練（軟標籤交換）、事件層級評估、新路口實驗（adapt.py，決賽未使用） |
 | `analysis/` | 作圖腳本 |
-| `pico/` | Pico 2 W 車機示意：`main.py`（LCD 1602＋LED 韌體）、`bridge.py`（筆電讀面板選的車，經 USB 送給 Pico） |
+| `pico/` | Pico 2 W 展示：`main.py`（LCD 1602＋LED 韌體）、`bridge.py`（筆電讀面板選的車，經 USB 送給 Pico） |
 | `tools/` | sender 控制服務安裝（`install_sender_ctl.sh`）、教材健康檢查 App（`install_mec_health.sh`）、歷史回放錄製（`record_live.sh`）、車數壓力測試（`load_test.py`）、Raspberry Pi 5 量測（`pi_bench/`） |
 | `deploy/` | 5G 平台與 MEC 部署腳本（VM 建置、free5GC、UERANSIM、OAI-MEP、Kong 路由） |
 | `tests/` | 自動化測試（`bash deploy/run_tests.sh`） |
-| `docs/` | 規格書（SPEC.md）、平台建置紀錄、AI 使用揭露、學生操作手冊 |
+| `docs/` | 系統設計規格（SPEC.md）、平台建置紀錄、AI 使用揭露 |
 
 ## 揭露
 

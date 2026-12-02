@@ -623,7 +623,7 @@ const LIVE_LEVEL_COLOR = { 0: "#4ADE80", 1: "#FACC15", 2: "#F87171" };
 const LIVE_LEVEL_NAME = { 0: "安全", 1: "注意", 2: "危險" };
 
 // ===== 判斷依據（#4a，11/28）=====
-// model＝AI 模型（預設，教授設計：等級只看 risk_pred，-1 當 0）；
+// model＝AI 模型（預設，規格設計：等級只看 risk_pred，-1 當 0）；
 // max＝AI＋TTC 規則（11/24 匯聚服務原本的做法：模型與規則取高者，畫規則的同車道前車虛線）。
 // 協同對照本來就是純模型，不受這個切換影響。
 const RISK_BASIS_KEY = "v2xRiskBasis";

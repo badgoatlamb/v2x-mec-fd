@@ -1,4 +1,4 @@
-"""匯聚服務 dashboard/server.py 的測試（面板架構_討論紀錄.md U4）。
+"""匯聚服務 dashboard/server.py 的測試。
 
 不開背景輪詢（DASH_POLL_S=0），直接把 /recent 的回應餵給 Aggregator.ingest()，
 再用 TestClient 打 /api/live、/、/healthz。

@@ -1,4 +1,4 @@
-"""匯聚服務（面板架構_討論紀錄.md U4）：輪詢各路口 MEC App 的 /recent，彙整後提供面板。
+"""匯聚服務：輪詢各路口 MEC App 的 /recent，彙整後提供面板。
 
 架構（同一個行程做兩件事：彙整資料＋提供網頁）：
 
@@ -120,7 +120,7 @@ def _level(rec: dict[str, Any]) -> int:
 def _level_model(rec: dict[str, Any]) -> int:
     """「AI 模型」（純模型）的警示等級：只看 risk_pred（-1＝模型還沒輸出，當 0）。
 
-    11/28（待處理 #4a）：教授 SPEC 的 TTC 規則是對照組，面板預設只看模型；max 版留作切換。
+    11/28（待處理 #4a）：規格書 的 TTC 規則是對照組，面板預設只看模型；max 版留作切換。
     """
     return max(int(rec.get("risk_pred") or 0), 0)
 

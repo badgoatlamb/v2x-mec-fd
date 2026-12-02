@@ -221,7 +221,7 @@ def iter_traci(scenario: str, cfg: dict, inter: str,
     try:
         import traci
     except ImportError:
-        raise SystemExit("找不到 traci。請照 docs/STUDENT_GUIDE.md 第 2 章安裝 SUMO，"
+        raise SystemExit("找不到 traci。請照 README「2. 安裝說明與流程」安裝 SUMO，"
                          "或改用 --replay 模式。")
     from training.build_dataset import _sumo_binary, iter_states
     scen = cfg["sumo"]["scenarios"][scenario]
